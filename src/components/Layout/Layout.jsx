@@ -1,0 +1,363 @@
+import React, { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import api from '../../api';
+import ItemReportModal from '../Itemrepo/ItemReportModal';
+import WeightReportModal from '../WeightReport/WeightReportModal';
+import GrnSaleReportModal from '../GrnSale/ReportModal';
+import GrnReportModal from '../GrnReport/GrnReportModal';
+import SalesAdjustmentReportModal from '../SalesAdjustmentReport/SalesAdjustmentReportModal';
+import GrnSalesOverviewReport from '../GrnSalesOverview/GrnSalesOverviewReport';
+import GrnSalesOverviewReport2 from '../GrnSalesOverview/GrnSalesOverviewReport2';
+import SalesReportModal from '../SalesReport/SalesReportModal';
+import DayProcessModal from '../Modals/DayProcessModal';
+import { SHOP_NAME } from '../../config/shop';
+import { APP_BASE } from '../../config/paths';
+import { tr, getLang, setLang, LANGUAGES } from '../../i18n';
+import { flushSaleQueue } from '../SalesEntry/saleQueue';
+
+const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
+    const location = useLocation();
+    const navigate = useNavigate();
+
+    // Get base URL dynamically
+    const getBaseUrl = () => `${window.location.origin}${APP_BASE}`;
+
+    const BASE_URL = getBaseUrl();
+
+    // Check if current page should hide the navbar (Supplier Report pages)
+    const hideNavbarRoutes = [
+        '/supplierreport',
+        '/suppliers/printed-report',
+        '/supplier-finalreport'
+    ];
+    const shouldHideNavbar = hideNavbarRoutes.includes(location.pathname);
+    const isSalesEntryPage = location.pathname === '/sales' || location.pathname === '/sales-entry';
+
+    // === Modal States ===
+    const [isItemReportModalOpen, setIsItemReportModalOpen] = useState(false);
+    const [isWeightReportModalOpen, setIsWeightReportModalOpen] = useState(false);
+    const [isGrnSaleReportModalOpen, setIsGrnSaleReportModalOpen] = useState(false);
+    const [isSalesAdjustmentReportModalOpen, setIsSalesAdjustmentReportModalOpen] = useState(false);
+    const [isGrnSalesOverviewReportOpen, setIsGrnSalesOverviewReportOpen] = useState(false);
+    const [isGrnSalesOverviewReport2Open, setIsGrnSalesOverviewReport2Open] = useState(false);
+    const [isSalesReportModalOpen, setIsSalesReportModalOpen] = useState(false);
+    const [isGrnReportModalOpen, setIsGrnReportModalOpen] = useState(false);
+    const [isDayProcessModalOpen, setIsDayProcessModalOpen] = useState(false);
+
+    // === Mobile nav collapse ===
+    const [isNavOpen, setIsNavOpen] = useState(false);
+    useEffect(() => { setIsNavOpen(false); }, [location.pathname]);
+
+    // === User & Settings State ===
+    const [user, setUser] = useState(null);
+    const [settingValue, setSettingValue] = useState('');
+
+    // === Bottom Password States ===
+    const [bottomPassword, setBottomPassword] = useState('');
+    const [isBottomUnlocked, setIsBottomUnlocked] = useState(true);
+
+    // === Local Print Mode State with localStorage persistence ===
+    const [localPrintMode, setLocalPrintMode] = useState(() => {
+        // Try to get saved print mode from localStorage
+        const savedPrintMode = localStorage.getItem('printMode');
+        // Return saved value if exists, otherwise default to 'thermal'
+        return savedPrintMode || 'thermal';
+    });
+
+    useEffect(() => {
+        // 1. Handle User Session
+        const storedUser = localStorage.getItem('user');
+        if (storedUser) {
+            setUser(JSON.parse(storedUser));
+        } else {
+            // Redirect to hosted system login
+            window.location.href = `${BASE_URL}/login`;
+        }
+
+        // 2. Fetch Setting Value
+        const fetchSettings = async () => {
+            try {
+                const response = await api.get('/settings');
+                if (response.data) {
+                    setSettingValue(response.data.value || response.data[0]?.value || '');
+                }
+            } catch (error) {
+                console.error("Error fetching settings data:", error);
+            }
+        };
+
+        fetchSettings();
+    }, [BASE_URL]);
+
+    // Sync local print mode with parent component if setPrintMode is provided
+    useEffect(() => {
+        if (setPrintMode && typeof setPrintMode === 'function') {
+            setPrintMode(localPrintMode);
+        }
+    }, [localPrintMode, setPrintMode]);
+
+    const handleLogout = async () => {
+        // Save waiting bill lines while still logged in; any left over are sent at the next login
+        await flushSaleQueue(5000);
+        localStorage.removeItem('user');
+        localStorage.removeItem('token');
+        // Redirect to hosted system login
+        window.location.href = `${BASE_URL}/login`;
+    };
+
+    // === Modal Handlers ===
+    const openItemReportModal = () => setIsItemReportModalOpen(true);
+    const closeItemReportModal = () => setIsItemReportModalOpen(false);
+    const openWeightReportModal = () => setIsWeightReportModalOpen(true);
+    const closeWeightReportModal = () => setIsWeightReportModalOpen(false);
+    const openGrnSaleReportModal = () => setIsGrnSaleReportModalOpen(true);
+    const closeGrnSaleReportModal = () => setIsGrnSaleReportModalOpen(false);
+    const openSalesAdjustmentReportModal = () => setIsSalesAdjustmentReportModalOpen(true);
+    const closeSalesAdjustmentReportModal = () => setIsSalesAdjustmentReportModalOpen(false);
+    const openGrnSalesOverviewReport = () => setIsGrnSalesOverviewReportOpen(true);
+    const closeGrnSalesOverviewReport = () => setIsGrnSalesOverviewReportOpen(false);
+    const openGrnSalesOverviewReport2 = () => setIsGrnSalesOverviewReport2Open(true);
+    const closeGrnSalesOverviewReport2 = () => setIsGrnSalesOverviewReport2Open(false);
+    const openSalesReportModal = () => setIsSalesReportModalOpen(true);
+    const closeSalesReportModal = () => setIsSalesReportModalOpen(false);
+    const openGrnReportModal = () => setIsGrnReportModalOpen(true);
+    const closeGrnReportModal = () => setIsGrnReportModalOpen(false);
+    const openDayProcessModal = () => setIsDayProcessModalOpen(true);
+    const closeDayProcessModal = () => setIsDayProcessModalOpen(false);
+
+    const handleProfitReportClick = () => {
+        window.location.href = `${BASE_URL}/supplier-profit`;
+    };
+
+    const handleSupplierReportClick = () => {
+        navigate('/reports/supplier');
+    };
+
+    const navTextBtn = {
+        background: "none",
+        border: "none",
+        color: "#fff",
+        fontWeight: "700",
+        fontSize: "14px",
+        margin: "0 clamp(10px, 2vw, 28px)",
+        padding: "0",
+        cursor: "pointer",
+        whiteSpace: "nowrap"
+    };
+
+    const handleBottomPasswordChange = (e) => {
+        setBottomPassword(e.target.value);
+    };
+
+    // Handle print mode change with persistence
+    const handlePrintModeChange = (e) => {
+        const newMode = e.target.value;
+        setLocalPrintMode(newMode);
+        // Save to localStorage
+        localStorage.setItem('printMode', newMode);
+        
+        // Also update parent component if setPrintMode is provided
+        if (setPrintMode && typeof setPrintMode === 'function') {
+            setPrintMode(newMode);
+        }
+    };
+
+    // Router basename already adds APP_BASE
+    const navigateTo = (path) => navigate(path);
+
+    return (
+        <div>
+            {/* === Top Navigation Bar - Hidden on Supplier Report pages === */}
+            {!shouldHideNavbar && (
+                <nav className="navbar navbar-expand-lg navbar-dark fixed-top" style={{ backgroundColor: '#000000', borderBottom: '4px solid #008080', width: '100%', zIndex: 1030 }}>
+                    <div className="container-fluid">
+                        <Link className="navbar-brand fw-bold d-flex align-items-center me-3" to="/">
+                            <i className="material-icons align-middle me-2">warehouse</i>
+                            {SHOP_NAME}
+                        </Link>
+                        <button
+                            className="navbar-toggler"
+                            type="button"
+                            aria-controls="layoutTopNav"
+                            aria-expanded={isNavOpen}
+                            aria-label="Toggle navigation"
+                            onClick={() => setIsNavOpen(o => !o)}
+                        >
+                            <span className="navbar-toggler-icon"></span>
+                        </button>
+
+                        <div id="layoutTopNav" className={`collapse navbar-collapse layout-top-collapse ${isNavOpen ? 'show' : ''}`}>
+                        <div className="d-flex flex-column flex-lg-row align-items-start align-items-lg-center flex-grow-1 gap-2 gap-lg-0">
+                            <div className="navbar-nav d-flex flex-row flex-wrap align-items-center gap-2 gap-lg-0">
+                                <div className="nav-item dropdown mx-1">
+                                    <button className="btn btn-outline-light btn-sm dropdown-toggle" id="masterDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i className="material-icons align-middle me-1">menu_book</i> {tr("ප්‍රධාන ගොනුව")}
+                                    </button>
+                                    <ul className="dropdown-menu dropdown-menu-dark" aria-labelledby="masterDropdown">
+                                        <li><Link to="/customers" className="dropdown-item"><i className="material-icons align-middle me-1">people</i> {tr("පාරිභෝගිකයින්")}</Link></li>
+                                        <li><Link to="/items" className="dropdown-item"><i className="material-icons align-middle me-1">inventory_2</i> {tr("භාණ්ඩ")}</Link></li>
+                                        <li><Link to="/suppliers" className="dropdown-item"><i className="material-icons align-middle me-1">local_shipping</i> {tr("සැපයුම්කරුවන්")}</Link></li>
+                                        <li><Link to="/commissions" className="dropdown-item"><i className="material-icons align-middle me-1">attach_money</i>{tr("කොමිස් මුදල්")}</Link></li>
+                                        <li><Link to="/reports/printed-sales" className="dropdown-item flex items-center"><i className="material-icons me-1">analytics</i>{tr("ප්‍රින්ට් කළ වාර්තා")}</Link></li>
+                                        <li><Link to="/reports/printed-sales2" className="dropdown-item flex items-center"><i className="material-icons me-1">analytics</i>{tr("ප්‍රින්ට් කළ වාර්තා 2")}</Link></li>
+                                        <li><hr className="dropdown-divider" /></li>
+                                        <li>
+                                            <button type="button" className="dropdown-item text-warning" onClick={() => navigateTo('/customers-loans/report')}>
+                                                <i className="material-icons align-middle me-1 text-warning">account_balance</i> {tr("ණය වාර්තාව")}
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                {user?.role !== 'Admin' && (
+                                    <>
+                                        <Link to="/customers-loans" className="btn btn-outline-success btn-sm mx-1" style={{ fontWeight: 'bold', color: '#fff' }}>{tr("ණය දීම/ගැනීම")}</Link>
+                                        <Link to="/supplierreport" className="btn btn-outline-success btn-sm mx-1" style={{ fontWeight: 'bold', color: '#fff' }}>{tr("සැපයුම්කරු බිල්පත්")}</Link>
+                                        <button type="button" className="btn btn-outline-success btn-sm mx-1" style={{ fontWeight: 'bold', color: '#fff' }} onClick={openDayProcessModal}>{tr("දින අවසාන ක්‍රියාවලිය")}</button>
+                                    </>
+                                )}
+                            </div>
+
+                            {/* Print Mode and Bill Size Controls - Only show on Sales Entry page */}
+                            {isSalesEntryPage && user?.role !== 'Admin' && (
+                                <div className="d-flex align-items-center me-3 ms-lg-4">
+                                    <label className="text-white me-2" style={{ fontSize: '0.9rem', whiteSpace: 'nowrap' }}>Print Mode:</label>
+                                    <select
+                                        value={localPrintMode}
+                                        onChange={handlePrintModeChange}
+                                        className="form-select form-select-sm me-2"
+                                        style={{ width: '100px', backgroundColor: '#000080', color: 'white', border: '1px solid #4a5568' }}
+                                    >
+                                        <option value="thermal">Thermal</option>
+                                        <option value="a4">A4 Paper</option>
+                                    </select>
+
+                                    {/* Only show Bill Size selector when in Thermal mode */}
+                                   
+                                </div>
+                            )}
+                        </div>
+
+                        {user && (
+                            <div className="d-flex align-items-center text-white py-2 py-lg-0">
+                                <span className="me-3 fw-bold" style={{ color: '#ff4444', fontSize: '1.1rem' }}>{settingValue}</span>
+                                <div className="btn-group btn-group-sm me-3" role="group" aria-label="Language">
+                                    <button
+                                        type="button"
+                                        className={`btn ${getLang() === LANGUAGES.EN ? 'btn-light' : 'btn-outline-light'}`}
+                                        style={{ fontWeight: 'bold' }}
+                                        onClick={() => setLang(LANGUAGES.EN)}
+                                        title="English"
+                                    >
+                                        EN
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`btn ${getLang() === LANGUAGES.SI ? 'btn-light' : 'btn-outline-light'}`}
+                                        style={{ fontWeight: 'bold' }}
+                                        onClick={() => setLang(LANGUAGES.SI)}
+                                        title="සිංහල"
+                                    >
+                                        සිං
+                                    </button>
+                                </div>
+                                <button onClick={handleLogout} className="btn btn-sm btn-outline-light" style={{ fontWeight: 'bold' }}>Logout</button>
+                            </div>
+                        )}
+                        </div>
+                    </div>
+                </nav>
+            )}
+
+            {/* Main Content - adjust top margin when navbar is hidden */}
+            <main className={`layout-main ${shouldHideNavbar ? "layout-main--no-nav" : ""} ${isSalesEntryPage ? "p-0" : "container-fluid py-4"}`} style={{ 
+                marginTop: shouldHideNavbar ? '20px' : '80px', 
+                marginBottom: '80px', 
+                width: '100%', 
+                maxWidth: isSalesEntryPage ? '100%' : undefined 
+            }}>
+                {children}
+            </main>
+
+            {/* Bottom Navigation Bar - Hidden on Supplier Report pages */}
+            {!shouldHideNavbar && (
+                <nav className="navbar navbar-dark fixed-bottom layout-bottom-nav" style={{ backgroundColor: '#000000', borderTop: '4px solid #008080', width: '100%', zIndex: 1030 }}>
+                    <div className="container-fluid d-flex flex-nowrap justify-content-start align-items-center">
+                        <input
+                            type="password"
+                            placeholder="Enter password"
+                            value={bottomPassword}
+                            onChange={handleBottomPasswordChange}
+                            className="form-control form-control-sm me-3"
+                            style={{ width: '100px', backgroundColor: '#1a1a1a', color: '#fff', border: '1px solid #008080' }}
+                        />
+                        
+                        {/* Bottom Navigation Buttons */}
+                        <button
+                            type="button"
+                            onClick={openItemReportModal}
+                            style={navTextBtn}
+                        >
+                            {tr("එළවළු")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openWeightReportModal}
+                            style={navTextBtn}
+                        >
+                            {tr("බර මත")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openSalesAdjustmentReportModal}
+                            style={navTextBtn}
+                        >
+                            {tr("වෙනස් කිරීම")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => window.location.href = `${BASE_URL}/financial-report`}
+                            style={navTextBtn}
+                        >
+                            {tr("ආදායම් / වියදම්")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openSalesReportModal}
+                            style={navTextBtn}
+                        >
+                            {tr("විකුණුම් වාර්තාව")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleProfitReportClick}
+                            style={navTextBtn}
+                        >
+                            {tr("සැපයුම් ලාභ")}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleSupplierReportClick}
+                            style={navTextBtn}
+                        >
+                            {tr("සැපයුම් වාර්තාව")}
+                        </button>
+                    </div>
+                </nav>
+            )}
+            
+            {/* Modals - Always visible */}
+            <ItemReportModal isOpen={isItemReportModalOpen} onClose={closeItemReportModal} onGenerateReport={() => { }} loading={false} />
+            <WeightReportModal isOpen={isWeightReportModalOpen} onClose={closeWeightReportModal} />
+            <GrnSaleReportModal isOpen={isGrnSaleReportModalOpen} onClose={closeGrnSaleReportModal} />
+            <SalesAdjustmentReportModal isOpen={isSalesAdjustmentReportModalOpen} onClose={closeSalesAdjustmentReportModal} />
+            <GrnSalesOverviewReport isOpen={isGrnSalesOverviewReportOpen} onClose={closeGrnSalesOverviewReport} />
+            <GrnSalesOverviewReport2 isOpen={isGrnSalesOverviewReport2Open} onClose={closeGrnSalesOverviewReport2} />
+            <SalesReportModal isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
+            <GrnReportModal isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
+            <DayProcessModal isOpen={isDayProcessModalOpen} onClose={closeDayProcessModal} />
+        </div>
+    );
+};
+
+export default Layout;

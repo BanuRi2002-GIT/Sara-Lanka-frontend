@@ -1,0 +1,95 @@
+# Made by cPanel Auto Deploy. Every push to main puts the project on the server.
+name: Deploy to cPanel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  APP_TYPE: "static"
+  SITE_URL: "https://upload.lk/Sara-Lanka-frontend"
+  FTP_DIR: "public_html/Sara-Lanka-frontend"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Connect to the server
+        id: server
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh connect
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install packages
+        run: bash .github/deploy/deploy.sh run bash .github/deploy/deploy.sh packages
+
+      - name: Build
+        env:
+          BUILD_COMMAND: "npm run build -- --base=/Sara-Lanka-frontend/"
+          BUILD_ENV: ${{ secrets.BUILD_ENV }}
+          CI: "false"
+          PATHS: "{\"framework\":\"vite\",\"base\":\"/Sara-Lanka-frontend\",\"oldBase\":\"/shantha_frontend\",\"backend\":\"https://upload.lk/Sara-Lanka-Backend\",\"build\":true,\"replace\":[[\"http://127.0.0.1:8000\",\"https://upload.lk/Sara-Lanka-Backend\"],[\"http://localhost:8000\",\"https://upload.lk/Sara-Lanka-Backend\"],[\"https://goviraju.lk/shantha_backend/public\",\"https://upload.lk/Sara-Lanka-Backend\"]],\"hosts\":[],\"host\":\"upload.lk\"}"
+        run: |
+          printf '%s' "$BUILD_ENV" > .env.production.local
+          bash .github/deploy/deploy.sh run bash .github/deploy/deploy.sh build
+
+      - name: Make the package
+        env:
+          OUTPUT_DIRS: "dist dist build"
+          PATHS: "{\"framework\":\"vite\",\"base\":\"/Sara-Lanka-frontend\",\"oldBase\":\"/shantha_frontend\",\"backend\":\"https://upload.lk/Sara-Lanka-Backend\",\"build\":true,\"replace\":[[\"http://127.0.0.1:8000\",\"https://upload.lk/Sara-Lanka-Backend\"],[\"http://localhost:8000\",\"https://upload.lk/Sara-Lanka-Backend\"],[\"https://goviraju.lk/shantha_backend/public\",\"https://upload.lk/Sara-Lanka-Backend\"]],\"hosts\":[],\"host\":\"upload.lk\"}"
+        run: bash .github/deploy/deploy.sh package
+
+      - name: Upload to the server
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh upload
+
+      - name: Install on the server
+        if: steps.server.outputs.blocked != 'true'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh install
+
+      - name: Finish from the browser
+        if: steps.server.outputs.blocked == 'true'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh browser
+
+      - name: Check the website
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh check
+
+      - name: Clean up
+        if: always()
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: bash .github/deploy/deploy.sh clean
