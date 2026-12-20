@@ -2977,9 +2977,10 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                 ) : (
                                     <div
                                         style={{
-                                            height: "650px", // Fixed full section height
+                                            height: "530px", // Fixed full section height
                                             display: "flex",
-                                            flexDirection: "column"
+                                            flexDirection: "column",
+                                            justifyContent: "flex-end" // keep the table at the bottom
                                         }}
                                     >
                                         {/* Header */}
@@ -3018,13 +3019,13 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                         {/* Scrollable Table Container */}
                                         <div
                                             style={{
-                                                flex: 1,
+                                                height: "152px", // header + 3 rows, the rest scrolls
+                                                flexShrink: 0,
                                                 overflowY: "auto",
                                                 overflowX: "auto",
                                                 border: "1px solid #4a5568",
                                                 borderRadius: "0.5rem",
-                                                backgroundColor: "#1a1a2e",
-                                                minHeight: 0
+                                                backgroundColor: "#1a1a2e"
                                             }}
                                         >
                                             <table
@@ -3033,7 +3034,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                                     borderCollapse: "collapse",
                                                     color: "white",
                                                     fontSize: "13px",
-                                                    marginTop: "-6px"
+                                                    margin: 0
                                                 }}
                                             >
                                                 {/* Transparent Sticky Header */}
