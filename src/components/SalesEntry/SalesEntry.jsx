@@ -2642,7 +2642,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                         <div style={{ gridColumnStart: 1, gridColumnEnd: 3 }}>
                                             <SupplierPicker ref={refs.supplier_code} suppliers={suppliers} value={formData.supplier_code} onChange={(code) => handleInputChange("supplier_code", code)} onEnter={(e) => handleKeyDown(e, "supplier_code")} style={{ width: "150px", backgroundColor: '#0d0d4d', border: '1px solid #4a5568', color: 'white', height: '44px', fontSize: '1.25rem', padding: '0 1rem', borderRadius: '0.5rem', boxSizing: 'border-box' }} />
                                         </div>
-                                        <div style={{ gridColumnStart: 5, gridColumnEnd: 7, marginLeft: "-120px", marginRight: "-2px", position: "relative", zIndex: 10000 }}>
+                                        <div style={{ gridColumnStart: 5, gridColumnEnd: 7, marginLeft: "-120px", marginRight: "-2px", position: "relative", zIndex: 5 }}>
                                             {(() => {
                                                 return (
                                                     <Select
@@ -2734,8 +2734,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                                                 fontSize: "1.25rem",
                                                                 backgroundColor: "white",
                                                                 borderColor: "#4a5568",
-                                                                borderRadius: "0.5rem",
-                                                                zIndex: 10001
+                                                                borderRadius: "0.5rem"
                                                             }),
                                                             valueContainer: base => ({ ...base, padding: "0 1rem", height: "44px" }),
                                                             input: base => ({ ...base, color: "black", fontSize: "1.25rem" }),

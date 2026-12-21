@@ -91,7 +91,7 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                     ref={listRef}
                     onMouseDown={(e) => e.preventDefault()} // keep focus in the box while clicking a row
                     style={{
-                        position: "absolute", top: "100%", left: 0, marginTop: "4px", zIndex: 20000,
+                        position: "absolute", top: "100%", left: 0, marginTop: "4px", zIndex: 50,
                         width: "260px", maxHeight: "260px", overflowY: "auto",
                         backgroundColor: "#fff", color: "#000", borderRadius: "0.5rem",
                         border: "1px solid #4a5568", boxShadow: "0 8px 20px rgba(0,0,0,0.4)"
