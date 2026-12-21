@@ -1,4 +1,4 @@
-import React, { forwardRef, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { tr } from "../../i18n";
 
 const up = (v) => String(v ?? "").trim().toUpperCase();
@@ -22,7 +22,8 @@ const Highlight = ({ text, query }) => {
  */
 const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style }, inputRef) => {
     const [query, setQuery] = useState(null); // null = not typing, show the chosen supplier
-    const [active, setActive] = useState(0);
+    const [isOpen, setIsOpen] = useState(false); // the table opens as soon as the box gets the cursor
+    const [active, setActive] = useState(-1); // highlighted row; -1 = none
     const listRef = useRef(null);
 
     const selected = useMemo(
@@ -39,32 +40,44 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
         return [...byLetter, ...byName];
     }, [suppliers, query]);
 
-    const isOpen = query !== null;
+    const close = () => { setQuery(null); setIsOpen(false); };
 
     const choose = (supplier) => {
         onChange(supplier ? up(supplier.code) : up(query));
-        setQuery(null);
+        close();
     };
 
-    const commitTyped = () => {
-        if (query === null) return;
-        if (!up(query)) { onChange(""); setQuery(null); return; }
+    const open = () => {
+        setIsOpen(true);
+        setQuery(null);
+        setActive(suppliers.findIndex((s) => up(s.code) === up(value))); // the current supplier, if any
+    };
+
+    // Enter / leaving the box: take the highlighted row, or keep the current supplier if nothing was typed or picked.
+    const commit = () => {
+        if (!isOpen) return;
+        if (query === null) { if (matches[active]) choose(matches[active]); else close(); return; }
+        if (!up(query)) { onChange(""); close(); return; }
         choose(matches[active] || matches[0] || null);
     };
 
     const moveActive = (step) => {
         if (!matches.length) return;
-        const next = (active + step + matches.length) % matches.length;
+        const next = active < 0 ? (step > 0 ? 0 : matches.length - 1) : (active + step + matches.length) % matches.length;
         setActive(next);
-        listRef.current?.querySelector(`[data-row="${next}"]`)?.scrollIntoView({ block: "nearest" });
     };
 
+    // Keep the highlighted row in view (also the current supplier when the table opens).
+    useEffect(() => {
+        if (isOpen && active >= 0) listRef.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
+    }, [isOpen, active]);
+
     const handleKeyDown = (e) => {
-        if (e.key === "ArrowDown") { e.preventDefault(); if (!isOpen) setQuery(""); else moveActive(1); return; }
+        if (e.key === "ArrowDown") { e.preventDefault(); if (!isOpen) open(); else moveActive(1); return; }
         if (e.key === "ArrowUp") { e.preventDefault(); moveActive(-1); return; }
-        if (e.key === "Escape") { setQuery(null); return; }
+        if (e.key === "Escape") { close(); return; }
         if (e.key === "Enter") {
-            commitTyped();
+            commit();
             onEnter(e);
         }
     };
@@ -77,12 +90,13 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                 name="supplier_code"
                 type="text"
                 autoComplete="off"
-                value={isOpen ? query : displayText}
+                value={query ?? displayText}
                 placeholder={tr("සැපයුම්කරු")}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+                onFocus={(e) => { e.target.select(); open(); }}
+                onClick={() => { if (!isOpen) open(); }}
+                onChange={(e) => { setQuery(e.target.value); setIsOpen(true); setActive(0); }}
                 onKeyDown={handleKeyDown}
-                onBlur={commitTyped}
+                onBlur={commit}
                 className="px-2 py-1 font-bold text-xs border rounded bg-white text-black placeholder-gray-500 w-full"
                 style={style}
             />
