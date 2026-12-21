@@ -13,7 +13,9 @@ const EditSupplier = () => {
 
     const [formData, setFormData] = useState({
         code: '',
+        short_name: '',
         name: '',
+        short_letter: '',
         dob: '', // Added DOB
         address: '',
         profile_pic: null,
@@ -67,7 +69,9 @@ const EditSupplier = () => {
             setFormData(prev => ({
                 ...prev,
                 code: supplier.code || '',
+                short_name: supplier.short_name || '',
                 name: supplier.name || '',
+                short_letter: supplier.short_letter || '',
                 dob: supplier.dob || '', // Load DOB from backend
                 address: supplier.address || ''
             }));
@@ -90,7 +94,7 @@ const EditSupplier = () => {
         const { name, value } = e.target;
         setFormData(prev => ({
             ...prev,
-            [name]: name === 'code' ? value.toUpperCase() : value
+            [name]: (name === 'code' || name === 'short_letter') ? value.toUpperCase() : value
         }));
     };
 
@@ -147,7 +151,9 @@ const EditSupplier = () => {
 
         const data = new FormData();
         data.append('code', formData.code);
+        data.append('short_name', formData.short_name);
         data.append('name', formData.name);
+        data.append('short_letter', formData.short_letter);
         data.append('dob', formData.dob); // Append DOB to submission
         data.append('address', formData.address);
         
@@ -211,15 +217,26 @@ const EditSupplier = () => {
                         <form onSubmit={handleSubmit}>
                             <div className="row">
 
+                                <div className="col-md-4 mb-4">
+                                    <label className="form-label">{tr("කෙටි නම (Short Name)")}</label>
+                                    <input type="text" name="short_name" value={formData.short_name} onChange={handleChange} className="form-control" />
+                                </div>
+
+                                <div className="col-md-4 mb-4">
+                                    <label className="form-label">{tr("නම (Name)")}</label>
+                                    <input type="text" name="name" value={formData.name} onChange={handleChange} className="form-control" required />
+                                </div>
+
+                                <div className="col-md-4 mb-4">
+                                    <label className="form-label">{tr("කෙ අකුර (Short Letter)")}</label>
+                                    <input type="text" name="short_letter" value={formData.short_letter} onChange={handleChange} maxLength={10} className="form-control" style={{ textTransform: 'uppercase' }} />
+                                </div>
+
                                 <div className="col-md-6 mb-4">
                                     <label className="form-label">{tr("කේතය (Code)")}</label>
                                     <input type="text" name="code" value={formData.code} onChange={handleChange} className="form-control" required />
                                 </div>
 
-                                <div className="col-md-6 mb-4">
-                                    <label className="form-label">{tr("නම (Name)")}</label>
-                                    <input type="text" name="name" value={formData.name} onChange={handleChange} className="form-control" required />
-                                </div>
 
                                 {/* ⭐ ADDED DOB INPUT */}
                                 <div className="col-md-12 mb-4">

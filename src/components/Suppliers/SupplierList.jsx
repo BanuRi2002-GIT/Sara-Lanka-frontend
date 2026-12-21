@@ -191,9 +191,11 @@ const SupplierList = () => {
               <table className="table table-hover align-middle mb-0 bg-white shadow-sm">
                 <thead style={{ backgroundColor: '#000000', color: 'white' }}>
                   <tr className="text-center">
+                    <th>{tr("කෙටි නම")}</th>
+                    <th>{tr("නම")}</th>
+                    <th>{tr("කෙ අකුර")}</th>
                     <th>{tr("ඡායාරූපය")}</th>
                     <th>{tr("සංකේතය")}</th>
-                    <th>{tr("නම")}</th>
                     <th>{tr("උපන් දිනය")}</th>
                     <th>Telephone_no</th>
                     <th>{tr("ලිපිනය")}</th>
@@ -205,16 +207,18 @@ const SupplierList = () => {
                 <tbody>
                   {suppliers.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="text-center text-muted py-3">
+                      <td colSpan="10" className="text-center text-muted py-3">
                         {tr("සැපයුම්කරුවන් නොමැත")}
                       </td>
                     </tr>
                   ) : (
                     suppliers.map((supplier) => (
                       <tr key={supplier.id} className="text-center">
+                        <td className="fw-bold">{supplier.short_name || '---'}</td>
+                        <td>{supplier.name}</td>
+                        <td style={{ textTransform: 'uppercase' }} className="fw-bold">{supplier.short_letter || '---'}</td>
                         <td>{renderImage(supplier.profile_pic, "Profile")}</td>
                         <td style={{ textTransform: 'uppercase' }} className="fw-bold">{supplier.code}</td>
-                        <td>{supplier.name}</td>
                         <td className="small">{supplier.dob || '---'}</td>
                          <td>{supplier.telephone_no}</td>
                         <td style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

@@ -8,7 +8,9 @@ import { tr } from '../../i18n';
 const CreateSupplier = () => {
   const [formData, setFormData] = useState({
     code: '',
+    short_name: '',
     name: '',
+    short_letter: '',
     address: '',
     dob: '',
     telephone_no: '',   // ✅ NEW FIELD ADDED
@@ -78,7 +80,7 @@ const CreateSupplier = () => {
         setErrors(prev => ({ ...prev, code: null }));
       }
     } else {
-      setFormData(prev => ({ ...prev, [name]: value }));
+      setFormData(prev => ({ ...prev, [name]: name === 'short_letter' ? value.toUpperCase() : value }));
     }
   };
 
@@ -122,7 +124,9 @@ const CreateSupplier = () => {
 
     const data = new FormData();
     data.append('code', formData.code);
+    data.append('short_name', formData.short_name);
     data.append('name', formData.name);
+    data.append('short_letter', formData.short_letter);
     data.append('address', formData.address);
     data.append('dob', formData.dob);
     data.append('telephone_no', formData.telephone_no); // ✅ APPENDED
@@ -173,6 +177,44 @@ const CreateSupplier = () => {
             <form onSubmit={handleSubmit}>
               <div className="row">
 
+                {/* කෙටි නම, නම, කෙ අකුර */}
+                <div className="col-md-4 mb-4">
+                  <label className="form-label fs-5 text-light">{tr("කෙටි නම (Short Name)")}</label>
+                  <input
+                    type="text"
+                    name="short_name"
+                    value={formData.short_name}
+                    onChange={handleChange}
+                    className={`form-control form-control-lg ${errors.short_name ? 'is-invalid' : ''}`}
+                  />
+                </div>
+
+                <div className="col-md-4 mb-4">
+                  <label className="form-label fs-5 text-light">{tr("නම (Name)")}</label>
+                  <input
+                    type="text"
+                    name="name"
+                    value={formData.name}
+                    onChange={handleChange}
+                    className="form-control form-control-lg"
+                    required
+                  />
+                </div>
+
+                <div className="col-md-4 mb-4">
+                  <label className="form-label fs-5 text-light">{tr("කෙ අකුර (Short Letter)")}</label>
+                  <input
+                    type="text"
+                    name="short_letter"
+                    value={formData.short_letter}
+                    onChange={handleChange}
+                    maxLength={10}
+                    placeholder="A"
+                    className={`form-control form-control-lg ${errors.short_letter ? 'is-invalid' : ''}`}
+                    style={{ textTransform: 'uppercase' }}
+                  />
+                </div>
+
                 {/* Code */}
                 <div className="col-md-6 mb-4">
                   <label className="form-label fs-5 text-light">{tr("කේතය (Code)")}</label>
@@ -185,19 +227,6 @@ const CreateSupplier = () => {
                     required
                   />
                   {errors.code && <div className="invalid-feedback">{errors.code}</div>}
-                </div>
-
-                {/* Name */}
-                <div className="col-md-6 mb-4">
-                  <label className="form-label fs-5 text-light">{tr("නම (Name)")}</label>
-                  <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    className="form-control form-control-lg"
-                    required
-                  />
                 </div>
 
                 {/* Telephone Number ✅ NEW FIELD */}

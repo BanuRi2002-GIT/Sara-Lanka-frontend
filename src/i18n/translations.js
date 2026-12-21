@@ -160,6 +160,8 @@ const EN = {
     "මුළු අසුරුම්": "Total Packs",
     "නම": "Name",
     "නම (Name)": "Name",
+    "කෙටි නම (Short Name)": "Short Name",
+    "කෙ අකුර (Short Letter)": "Short Letter",
     "කෙටි නම": "Short Name",
     "කෙටි නම *": "Short Name *",
     "සම්පූර්ණ නම": "Full Name",
