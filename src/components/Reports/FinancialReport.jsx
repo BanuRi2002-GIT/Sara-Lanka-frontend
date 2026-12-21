@@ -14,6 +14,8 @@ const FinancialReport = () => {
         try { return localStorage.getItem('financial_opening_cash') || '0'; } catch { return '0'; }
     });
     const [appliedOpeningCash, setAppliedOpeningCash] = useState(() => parseFloat(openingCash) || 0);
+    // Tick next to cash in hand: add unprinted customer bills and take off unprinted supplier amounts
+    const [includeUnprinted, setIncludeUnprinted] = useState(false);
 
     // State for financial report
     const [financialData, setFinancialData] = useState({
@@ -32,6 +34,8 @@ const FinancialReport = () => {
         lastBillTime: '',
         firstBillNo: '',
         lastBillNo: '',
+        unprintedBillsTotal: 0,
+        unprintedSupplierTotal: 0,
         companyName: SHOP_NAME,
         reportDate: new Date().toLocaleString(),
     });
@@ -81,6 +85,8 @@ const FinancialReport = () => {
                     lastBillTime: data.lastBillTime || 'N/A',
                     firstBillNo: data.firstBillNo || 'N/A',
                     lastBillNo: data.lastBillNo || 'N/A',
+                    unprintedBillsTotal: data.unprintedBillsTotal || 0,
+                    unprintedSupplierTotal: data.unprintedSupplierTotal || 0,
                 }));
             } else {
                 setError('Failed to load financial report');
@@ -139,7 +145,12 @@ const FinancialReport = () => {
     // Cash in hand = everything received - everything paid out
     const totalReceived = salesAfterOpeningCash + loansReceived;
     const totalPaid = supplierTotal + loansPaid;
-    const cashInHand = totalReceived - totalPaid;
+    const baseCashInHand = totalReceived - totalPaid;
+    const unprintedBillsTotal = financialData.unprintedBillsTotal;
+    const unprintedSupplierTotal = financialData.unprintedSupplierTotal;
+    const cashInHand = includeUnprinted
+        ? baseCashInHand + unprintedBillsTotal - unprintedSupplierTotal
+        : baseCashInHand;
 
     return (
         <Layout>
@@ -259,8 +270,21 @@ const FinancialReport = () => {
                             </span>
                         </div>
                         <div className="fr-summary-row">
-                            <span className="fr-summary-label">{tr("ඇතැති මුදල")}</span>
+                            <label className="fr-summary-label" style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', margin: 0 }}>
+                                <input
+                                    type="checkbox"
+                                    checked={includeUnprinted}
+                                    onChange={(e) => setIncludeUnprinted(e.target.checked)}
+                                    style={{ width: '22px', height: '22px', cursor: 'pointer' }}
+                                />
+                                {tr("ඇතැති මුදල")}
+                            </label>
                             <span className="fr-summary-value">{formatNumber(cashInHand)}</span>
+                            {includeUnprinted && (
+                                <span className="fr-summary-value" style={{ fontSize: '0.6em' }}>
+                                    ({formatNumber(baseCashInHand)} + {formatNumber(unprintedBillsTotal)} - {formatNumber(unprintedSupplierTotal)})
+                                </span>
+                            )}
                         </div>
                         <div className="fr-summary-row">
                             <span className="fr-summary-label">{tr("මුළු කොමිස් ආදායම")}</span>
