@@ -11,6 +11,7 @@ import { BACKEND_URL } from '../../config/paths';
 import { printHtml } from '../../utils/printHtml';
 import PrintPreviewDialog from '../PrintPreviewDialog';
 import { tr } from '../../i18n';
+import SupplierPicker from './SupplierPicker';
 import { flushSaleQueue, getSaleQueue, newClientKey } from './saleQueue';
 
 const routes = {
@@ -2735,7 +2736,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
                                     <div className="w-full" style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", columnGap: "8px", alignItems: "end", marginTop: "8px" }}>
                                         <div style={{ gridColumnStart: 1, gridColumnEnd: 3 }}>
-                                            <input id="supplier_code" ref={refs.supplier_code} name="supplier_code" value={formData.supplier_code} onChange={(e) => handleInputChange("supplier_code", e.target.value.toUpperCase())} onKeyDown={(e) => handleKeyDown(e, "supplier_code")} type="text" placeholder={tr("සැපයුම්කරු")} className="px-2 py-1 uppercase font-bold text-xs border rounded bg-white text-black placeholder-gray-500 w-full" style={{ width: "150px", backgroundColor: '#0d0d4d', border: '1px solid #4a5568', color: 'white', height: '44px', fontSize: '1.25rem', padding: '0 1rem', borderRadius: '0.5rem', boxSizing: 'border-box' }} />
+                                            <SupplierPicker ref={refs.supplier_code} suppliers={suppliers} value={formData.supplier_code} onChange={(code) => handleInputChange("supplier_code", code)} onEnter={(e) => handleKeyDown(e, "supplier_code")} style={{ width: "150px", backgroundColor: '#0d0d4d', border: '1px solid #4a5568', color: 'white', height: '44px', fontSize: '1.25rem', padding: '0 1rem', borderRadius: '0.5rem', boxSizing: 'border-box' }} />
                                         </div>
                                         <div style={{ gridColumnStart: 5, gridColumnEnd: 7, marginLeft: "-120px", marginRight: "-2px", position: "relative", zIndex: 10000 }}>
                                             {(() => {

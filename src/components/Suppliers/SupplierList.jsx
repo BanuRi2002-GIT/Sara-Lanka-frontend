@@ -191,16 +191,16 @@ const SupplierList = () => {
               <table className="table table-hover align-middle mb-0 bg-white shadow-sm">
                 <thead style={{ backgroundColor: '#000000', color: 'white' }}>
                   <tr className="text-center">
-                    <th>{tr("කෙටි නම")}</th>
-                    <th>{tr("නම")}</th>
-                    <th>{tr("කෙ අකුර")}</th>
-                    <th>{tr("ඡායාරූපය")}</th>
-                    <th>{tr("සංකේතය")}</th>
-                    <th>{tr("උපන් දිනය")}</th>
-                    <th>Telephone_no</th>
-                    <th>{tr("ලිපිනය")}</th>
-                    <th>NIC (F/B)</th>
-                    <th>{tr("මෙහෙයුම්")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("කෙටි නම")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("නම")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("කෙ අකුර")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("ඡායාරූපය")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("සංකේතය")}</th>
+                    <th style={{ color: '#ffffff' }}>{tr("උපන් දිනය")}</th>
+                    <th style={{ color: '#ffffff' }}>Telephone_no</th>
+                    <th style={{ color: '#ffffff' }}>{tr("ලිපිනය")}</th>
+                    <th style={{ color: '#ffffff' }}>NIC (F/B)</th>
+                    <th style={{ color: '#ffffff' }}>{tr("මෙහෙයුම්")}</th>
                   </tr>
                 </thead>
 
