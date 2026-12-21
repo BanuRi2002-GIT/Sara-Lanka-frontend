@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { SHOP_PHONE } from '../../config/shop';
 import { STORAGE_URL } from '../../config/paths';
 import { tr } from '../../i18n';
+import { saleGross, saleCommission } from '../../utils/supplierCommission';
 
 const SupplierReport = () => {
     const navigate = useNavigate();
@@ -490,7 +491,10 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
         totalsupplierSales,
         totalSupplierPackCost,
         totalCusGross,
+        totalGross,
+        totalCommissionAmount,
     } = useMemo(() => {
+        let totalGross = 0, totalCommissionAmount = 0;
         let totalWeight = 0, totalsupplierSales = 0, totalCommission = 0, totalPacksSum = 0, totalSupplierPackCost = 0, totalCusGross = 0;
         const itemSummary = {};
 
@@ -507,6 +511,8 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
             totalCommission += commission;
             totalPacksSum += packs;
             totalCusGross += rowCusGross;
+            totalGross += saleGross(record);
+            totalCommissionAmount += saleCommission(record);
 
             if (!itemSummary[itemName]) {
                 itemSummary[itemName] = { totalWeight: 0, totalPacks: 0 };
@@ -518,6 +524,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
         return {
             totalWeight, totalCommission, amountPayable: totalsupplierSales, itemSummaryData: itemSummary,
             totalPacksSum, totalsupplierSales, totalSupplierPackCost, totalCusGross,
+            totalGross, totalCommissionAmount,
         };
     }, [supplierDetails]);
 
@@ -555,8 +562,8 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
         const detailedItemsHtml = supplierDetails.map(record => {
             const weight = parseFloat(record.weight) || 0;
             const packs = parseInt(record.packs) || 0;
-            const price = parseFloat(record.SupplierPricePerKg) || 0;
-            const total = parseFloat(record.SupplierTotal) || 0;
+            const price = parseFloat(record.price_per_kg) || 0;
+            const total = saleGross(record);
             const itemName = record.item_name || '';
             const customerCode = record.customer_code?.toUpperCase() || '';
 
@@ -618,7 +625,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
         <tfoot>
             <tr style="border-top:2.5px solid #000; font-weight:bold;">
                 <td style="padding-top:12px; font-size:${fontSizeTotal};">${formatNumber(totalPacksSum)}</td>
-                <td colspan="3" style="padding-top:12px; font-size:${fontSizeTotal};"><div style="text-align:right; float:right; white-space:nowrap;">${(totalsupplierSales.toFixed(2))}</div></td>
+                <td colspan="3" style="padding-top:12px; font-size:${fontSizeTotal};"><div style="text-align:right; float:right; white-space:nowrap;">${(totalGross.toFixed(2))}</div></td>
             </tr>
         </tfoot>
     </table>
@@ -626,7 +633,11 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
     <table style="width:100%; margin-top:20px; font-weight:bold; font-size:22px; padding:0 5px;">
         <tr>
           <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("මෙම බිලට මුළු අගය:")}</td>
-          <td style="text-align:right;"><span style="border-bottom:2px solid #000; font-size:${fontSizeTotal}; padding:5px 10px;">${(totalsupplierSales.toFixed(2))}</span></td>
+          <td style="text-align:right;"><span style="border-bottom:2px solid #000; font-size:${fontSizeTotal}; padding:5px 10px;">${(totalGross.toFixed(2))}</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("කොමිස් මුදල:")}</td>
+          <td style="text-align:right;"><span style="font-size:${fontSizeTotal}; padding:5px 10px;">- ${totalCommissionAmount.toFixed(2)}</span></td>
         </tr>
         
         ${(parseFloat(paymentAmount) || 0) > 0 ? `
@@ -657,7 +668,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
 
     <div style="margin-top:25px; border-top:1px dashed #000; padding-top:10px;"><table style="width:100%; border-collapse:collapse; font-size:14px; text-align:center;">${itemSummaryHtml}</table></div>
 </div>`;
-    }, [selectedSupplier, supplierDetails, totalPacksSum, totalsupplierSales, itemSummaryData, billSize, advanceAmount, paymentAmount, paymentType, payingAmount]);
+    }, [selectedSupplier, supplierDetails, totalPacksSum, totalsupplierSales, itemSummaryData, billSize, advanceAmount, paymentAmount, paymentType, payingAmount, totalGross, totalCommissionAmount]);
 
     // --- Print function ---
 
@@ -1158,7 +1169,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
                         <td style={tdStyle}>{record.SupplierPricePerKg}</td>
                         <td style={tdStyle}>{formatDecimal((record?.total || 0) - (record?.CustomerPackLabour || 0))}</td>
                         <td style={tdStyle}>{record.SupplierTotal}</td>
-                        <td style={tdStyle}>{record.commission_amount}</td>
+                        <td style={tdStyle}>{formatDecimal(saleCommission(record))}</td>
                     </tr>
                 ))}
                 <tr style={{ ...getRowStyle(supplierDetails.length), fontWeight: 'bold', borderTop: '2px solid #000' }}>

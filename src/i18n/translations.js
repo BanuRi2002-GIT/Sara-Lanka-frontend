@@ -316,6 +316,7 @@ const EN = {
     "පෙර ණය:": "Previous Loan:",
     "භාණ්ඩ එකතුව:": "Items Total:",
     "මලු වියදම:": "Pack Cost:",
+    "කොමිස් මුදල:": "Commission:",
     "මුළු ගෙවිය යුතු මුදල:": "Total Payable:",
 
     // ---- Commission ----

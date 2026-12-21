@@ -6,6 +6,7 @@ import { STORAGE_URL } from '../../config/paths';
 import { printHtml } from '../../utils/printHtml';
 import PrintPreviewDialog from '../PrintPreviewDialog';
 import { tr } from '../../i18n';
+import { saleGross, saleCommission } from '../../utils/supplierCommission';
 
 // Surfaces the real backend error (Laravel validation errors, custom error/message
 // fields, etc.) instead of a hardcoded generic string, so failures are diagnosable
@@ -28,6 +29,7 @@ const combineSupplierBillLines = (records) => {
         const key = [
             (record.customer_code || '').toUpperCase(),
             record.item_code || record.item_name || '',
+            parseFloat(record.price_per_kg) || 0,
             parseFloat(record.SupplierPricePerKg) || 0,
             parseFloat(record.CustomerPackCost) || 0,
         ].join('|');
@@ -1127,7 +1129,10 @@ const SupplierReport = () => {
         totalSupplierPackCost,
         totalCusGross,
         totalCustomerPackCost, // <-- NEW: Sum of CustomerPackCost
+        totalGross,
+        totalCommissionAmount,
     } = useMemo(() => {
+        let totalGross = 0, totalCommissionAmount = 0;
         let totalWeight = 0, totalsupplierSales = 0, totalCommission = 0, totalPacksSum = 0, totalSupplierPackCost = 0, totalCusGross = 0, totalCustomerPackCost = 0;
         const itemSummary = {};
 
@@ -1146,6 +1151,8 @@ const SupplierReport = () => {
             totalPacksSum += packs;
             totalCusGross += rowCusGross;
             totalCustomerPackCost += packCost; // <-- NEW: Add to total
+            totalGross += saleGross(record);
+            totalCommissionAmount += saleCommission(record);
 
             if (!itemSummary[itemName]) {
                 itemSummary[itemName] = { totalWeight: 0, totalPacks: 0 };
@@ -1158,6 +1165,7 @@ const SupplierReport = () => {
             totalWeight, totalCommission, amountPayable: totalsupplierSales, itemSummaryData: itemSummary,
             totalPacksSum, totalsupplierSales, totalSupplierPackCost, totalCusGross,
             totalCustomerPackCost, // <-- NEW: Return the total
+            totalGross, totalCommissionAmount,
         };
     }, [supplierDetails]);
 
@@ -1258,7 +1266,7 @@ const SupplierReport = () => {
 
         // Calculate grand totals once for all pages
         const grandTotalPacks = supplierDetails.reduce((sum, record) => sum + (parseInt(record.packs) || 0), 0);
-        const grandTotalSales = totalsupplierSales;
+        const grandTotalSales = totalGross; // sale value before commission
         const grandTotalPackCost = totalCustomerPackCost;
         const grandAdvanceAmount = advanceAmount;
         const grandPaidAmount = paidAmountValue;
@@ -1271,7 +1279,7 @@ const SupplierReport = () => {
             let pageTotalPacks = 0;
 
             pageItems.forEach(record => {
-                pageTotalSales += parseFloat(record.SupplierTotal) || 0;
+                pageTotalSales += saleGross(record);
                 pageTotalPacks += parseInt(record.packs) || 0;
             });
 
@@ -1327,9 +1335,9 @@ const SupplierReport = () => {
                             <td style="text-align: left; padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${record.item_name || ''}</td>
                             <td style="text-align: center; padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${record.packs || 0}</td>
                             <td class="text-right" style="padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${formatNumber(record.weight)}</td>
-                            <td class="text-right" style="padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${formatNumber(record.SupplierPricePerKg)}</td>
+                            <td class="text-right" style="padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${formatNumber(record.price_per_kg)}</td>
                             <td style="text-align: center; padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${(record.customer_code || '').toUpperCase()}</td>
-                            <td class="text-right" style="padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${formatNumber(record.SupplierTotal)}</td>
+                            <td class="text-right" style="padding: ${styles.cellPadding}; font-size: ${styles.normalFontSize};">${formatNumber(saleGross(record))}</td>
                         </tr>
                     `).join('')}
                 </tbody>
@@ -1347,6 +1355,7 @@ const SupplierReport = () => {
             ${isLastPage ? `
             <div class="totals-section">
                 <div class="total-row"><span>${tr("මුළු එකතුව:")}</span><span>${tr("රු.")} ${formatNumber(grandTotalSales)}</span></div>
+                <div class="total-row"><span>${tr("කොමිස් මුදල:")}</span><span>${tr("රු. -")}${formatNumber(totalCommissionAmount)}</span></div>
                 <div class="total-row"><span>${tr("මලු වියදම:")}</span><span>${tr("රු.")} ${formatNumber(grandTotalPackCost)}</span></div>
                 <div class="total-row"><span>${tr("අත්තිකාරම්:")}</span><span style="color: red !important;">${tr("රු. -")}${formatNumber(grandAdvanceAmount)}</span></div>
                 ${grandPaidAmount > 0 ? `<div class="total-row"><span>${tr("ගෙවූ මුදල:")}</span><span>${tr("රු. -")}${formatNumber(grandPaidAmount)}</span></div>` : ''}
@@ -1559,7 +1568,7 @@ const SupplierReport = () => {
     ${allPagesHTML}
 </body>
 </html>`;
-    }, [selectedSupplier, supplierDetails, totalsupplierSales, advanceAmount, payingAmount, totalPacksSum, totalWeight, totalCustomerPackCost, farmerLoanTotal, isBulkPrintEnabled]);
+    }, [selectedSupplier, supplierDetails, totalsupplierSales, advanceAmount, payingAmount, totalPacksSum, totalWeight, totalCustomerPackCost, farmerLoanTotal, isBulkPrintEnabled, totalGross, totalCommissionAmount]);
 
     const getBillContent = useCallback((currentBillNo) => {
         const date = new Date().toLocaleDateString('si-LK');
@@ -1596,8 +1605,8 @@ const SupplierReport = () => {
         const detailedItemsHtml = billLines.map(record => {
             const weight = parseFloat(record.weight) || 0;
             const packs = parseInt(record.packs) || 0;
-            const price = parseFloat(record.SupplierPricePerKg) || 0;
-            const total = parseFloat(record.SupplierTotal) || 0;
+            const price = parseFloat(record.price_per_kg) || 0;
+            const total = saleGross(record);
             const itemName = record.item_name || '';
             const customerCode = record.customer_code?.toUpperCase() || '';
 
@@ -1686,7 +1695,7 @@ const SupplierReport = () => {
         <tfoot>
             <tr style="border-top:2.5px solid #000; font-weight:bold;">
                 <td style="padding-top:12px; font-size:${fontSizeTotal};">${formatNumber(totalPacksSum)}</td>
-                <td colspan="3" style="padding-top:12px; font-size:${fontSizeTotal};"><div style="text-align:right; float:right; white-space:nowrap;">${(totalsupplierSales.toFixed(2))}</div></td>
+                <td colspan="3" style="padding-top:12px; font-size:${fontSizeTotal};"><div style="text-align:right; float:right; white-space:nowrap;">${(totalGross.toFixed(2))}</div></td>
               </tr>
         </tfoot>
       </table>
@@ -1694,8 +1703,12 @@ const SupplierReport = () => {
     <table style="width:100%; margin-top:20px; font-weight:bold; font-size:22px; padding:0 5px;">
          <tr>
           <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("මෙම බිලට මුළු අගය:")}</td>
-          <td style="text-align:right;"><span style="border-bottom:2px solid #000; font-size:${fontSizeTotal}; padding:5px 10px;">${(totalsupplierSales.toFixed(2))}</span></td>
+          <td style="text-align:right;"><span style="border-bottom:2px solid #000; font-size:${fontSizeTotal}; padding:5px 10px;">${(totalGross.toFixed(2))}</span></td>
          </tr>
+        <tr>
+          <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("කොමිස් මුදල:")}</td>
+          <td style="text-align:right;"><span style="font-size:${fontSizeTotal}; padding:5px 10px;">- ${totalCommissionAmount.toFixed(2)}</span></td>
+        </tr>
         <tr>
           <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("මලු වියදම:")}</td>
           <td style="text-align:right;"><span style="font-size:${fontSizeTotal}; padding:5px 10px;">${totalCustomerPackCost.toFixed(2)}</span></td>
@@ -1745,7 +1758,7 @@ const SupplierReport = () => {
 </div>
 </body>
 </html>`;
-    }, [selectedSupplier, supplierDetails, totalPacksSum, totalsupplierSales, itemSummaryData, billSize, advanceAmount, payingAmount, totalCustomerPackCost, farmerLoanTotal, isBulkPrintEnabled]);
+    }, [selectedSupplier, supplierDetails, totalPacksSum, totalsupplierSales, itemSummaryData, billSize, advanceAmount, payingAmount, totalCustomerPackCost, farmerLoanTotal, isBulkPrintEnabled, totalGross, totalCommissionAmount]);
 
     // F4: open the app's own print window. Nothing is marked printed until Print is pressed.
     const handlePrint = useCallback(() => {
@@ -2177,7 +2190,7 @@ const SupplierReport = () => {
                             <td style={tdStyle}>{record.SupplierPricePerKg}</td>
                             <td style={tdStyle}>{formatDecimal((record?.total || 0) - (record?.CustomerPackLabour || 0))}</td>
                             <td style={tdStyle}>{record.SupplierTotal}</td>
-                            <td style={tdStyle}>{record.commission_amount}</td>
+                            <td style={tdStyle}>{formatDecimal(saleCommission(record))}</td>
                             <td style={tdStyle}>{record.CustomerPackCost}</td>
                         </tr>
                     );
@@ -2191,7 +2204,7 @@ const SupplierReport = () => {
                         <td style={tdStyle}>-</td>
                         <td style={tdStyle}>{totalCusGross.toFixed(2)}</td>
                         <td style={tdStyle}>{totalsupplierSales.toFixed(2)}</td>
-                        <td style={tdStyle}>-</td>
+                        <td style={tdStyle}>{totalCommissionAmount.toFixed(2)}</td>
                         <td style={tdStyle}>{totalCustomerPackCost.toFixed(2)}</td>
                     </tr>
                 )}
