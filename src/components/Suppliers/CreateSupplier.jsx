@@ -66,15 +66,16 @@ const CreateSupplier = () => {
   const handleChange = async (e) => {
     const { name, value } = e.target;
 
-    if (name === 'code') {
-      const upperCode = value.toUpperCase();
-      setFormData(prev => ({ ...prev, code: upperCode }));
+    // The code is not typed any more: it is the short name in capitals (sales use it).
+    if (name === 'short_name') {
+      const upperCode = value.trim().toUpperCase();
+      setFormData(prev => ({ ...prev, short_name: value, code: upperCode }));
 
       if (upperCode.length > 0) {
         const isDuplicate = await checkDuplicateCode(upperCode);
         setErrors(prev => ({
           ...prev,
-          code: isDuplicate ? tr("මෙම කේතය දැනටමත් පවතිනවා") : null
+          code: isDuplicate ? tr("මෙම කෙටි නම දැනටමත් පවතිනවා") : null
         }));
       } else {
         setErrors(prev => ({ ...prev, code: null }));
@@ -115,7 +116,7 @@ const CreateSupplier = () => {
     e.preventDefault();
 
     if (errors.code) {
-      alert(tr("මෙම කේතය දැනටමත් පවතිනවා. වෙනත් කේතයක් තෝරන්න."));
+      alert(tr("මෙම කෙටි නම දැනටමත් පවතිනවා."));
       return;
     }
 
@@ -185,8 +186,10 @@ const CreateSupplier = () => {
                     name="short_name"
                     value={formData.short_name}
                     onChange={handleChange}
-                    className={`form-control form-control-lg ${errors.short_name ? 'is-invalid' : ''}`}
+                    className={`form-control form-control-lg ${(errors.short_name || errors.code) ? 'is-invalid' : ''}`}
+                    required
                   />
+                  {(errors.short_name || errors.code) && <div className="invalid-feedback">{errors.short_name || errors.code}</div>}
                 </div>
 
                 <div className="col-md-4 mb-4">
@@ -213,20 +216,6 @@ const CreateSupplier = () => {
                     className={`form-control form-control-lg ${errors.short_letter ? 'is-invalid' : ''}`}
                     style={{ textTransform: 'uppercase' }}
                   />
-                </div>
-
-                {/* Code */}
-                <div className="col-md-6 mb-4">
-                  <label className="form-label fs-5 text-light">{tr("කේතය (Code)")}</label>
-                  <input
-                    type="text"
-                    name="code"
-                    value={formData.code}
-                    onChange={handleChange}
-                    className={`form-control form-control-lg ${errors.code ? 'is-invalid' : ''}`}
-                    required
-                  />
-                  {errors.code && <div className="invalid-feedback">{errors.code}</div>}
                 </div>
 
                 {/* Telephone Number ✅ NEW FIELD */}

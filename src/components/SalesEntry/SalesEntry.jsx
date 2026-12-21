@@ -769,7 +769,6 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     const saleQueue = useMemo(() => getSaleQueue(), []);
     const [isSavingDelayed, setIsSavingDelayed] = useState(false);
     const [rejectedLines, setRejectedLines] = useState([]); // messages of lines the server refused
-    const [recordsShown, setRecordsShown] = useState(LIST_PAGE_SIZE);
     // Tracks in-flight edit requests so printing (F1) can wait for them to land
     // before snapshotting what to print.
     const pendingSaveRequestsRef = useRef([]);
@@ -814,12 +813,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         setState(prev => ({ ...prev, allSales: next }));
     };
 
-    // The "All Sales Records" table shows the same /sales list (it used to be fetched twice)
-    const allSalesRecords = allSales;
     // Newest-first view for the records table, without disturbing the original array's order
-    const sortedAllSalesRecords = useMemo(() => {
-        return [...allSalesRecords].sort((a, b) => (b.id || 0) - (a.id || 0));
-    }, [allSalesRecords]);
 
     // Add this function to combine sales records for bulk printing
     // Add this function to combine sales records for bulk printing
@@ -2140,96 +2134,6 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     const handleUnprintedSearchChange = useCallback((value) => setState(prev => ({ ...prev, searchQueries: { ...prev.searchQueries, unprinted: value } })), []);
     const toggleCashFilter = useCallback(() => setState(prev => ({ ...prev, isCashFilterActive: !prev.isCashFilterActive })), []);
 
-    // "All Sales Records" table: rebuilt only when the list or the row being edited changes,
-    // not on every keystroke in the entry form.
-    const handleEditClickRef = useRef(handleEditClick);
-    handleEditClickRef.current = handleEditClick;
-    // Built only while the table is on screen, and only the newest rows of it.
-    const isRecordsTableShown = displayedSales.length === 0;
-    const allSalesRecordRows = useMemo(() => (
-        !isRecordsTableShown ? null : sortedAllSalesRecords.slice(0, recordsShown).map((sale, index) => (
-                                                            <tr
-                                                                key={sale.id || index}
-                                                                onClick={() => handleEditClickRef.current(sale)}
-                                                                style={{
-                                                                    borderBottom: "1px solid #2a2a3e",
-                                                                    cursor: "pointer",
-                                                                    backgroundColor:
-                                                                        editingSaleId === sale.id
-                                                                            ? "#1e3a5f"
-                                                                            : "transparent",
-                                                                    transition: "background-color 0.2s"
-                                                                }}
-                                                                onMouseEnter={(e) => {
-                                                                    if (editingSaleId !== sale.id) {
-                                                                        e.currentTarget.style.backgroundColor = "#252540";
-                                                                    }
-                                                                }}
-                                                                onMouseLeave={(e) => {
-                                                                    if (editingSaleId !== sale.id) {
-                                                                        e.currentTarget.style.backgroundColor = "transparent";
-                                                                    }
-                                                                }}
-                                                            >
-                                                                <td style={{ padding: "8px" }}>
-                                                                    {sale.bill_no || "-"}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px", fontWeight: "500" }}>
-                                                                    {sale.customer_code || "-"}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px" }}>
-                                                                    {sale.supplier_code || "-"}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px" }}>
-                                                                    {sale.item_code || "-"}
-                                                                </td>
-
-                                                                <td
-                                                                    style={{
-                                                                        padding: "8px",
-                                                                        maxWidth: "150px",
-                                                                        overflow: "hidden",
-                                                                        textOverflow: "ellipsis",
-                                                                        whiteSpace: "nowrap"
-                                                                    }}
-                                                                    title={sale.item_name}
-                                                                >
-                                                                    {sale.item_name || "-"}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px", textAlign: "right" }}>
-                                                                    {formatDecimal(sale.weight)}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px", textAlign: "right" }}>
-                                                                    {formatDecimal(sale.price_per_kg)}
-                                                                </td>
-
-                                                                <td style={{ padding: "8px", textAlign: "right" }}>
-                                                                    {sale.packs || "0"}
-                                                                </td>
-
-                                                                <td
-                                                                    style={{
-                                                                        padding: "8px",
-                                                                        textAlign: "right",
-                                                                        fontWeight: "bold",
-                                                                        color: "#4ade80"
-                                                                    }}
-                                                                >
-                                                                    {formatDecimal(sale.total || 0)}
-                                                                </td>
-                                                            </tr>
-                                                        ))
-    ), [sortedAllSalesRecords, editingSaleId, recordsShown, isRecordsTableShown]);
-    const allSalesRecordTotals = useMemo(() => allSalesRecords.reduce((acc, s) => {
-        acc.weight += parseFloat(s.weight) || 0;
-        acc.total += parseFloat(s.total) || 0;
-        return acc;
-    }, { weight: 0, total: 0 }), [allSalesRecords]);
 
     // F5 (hold bill): the bill moves to the unprinted list and the screen clears at once; the
     // server is told in the background. If the server refuses, the records are put back.
@@ -2975,176 +2879,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                             )}
                                         </div>
                                     </>
-                                ) : (
-                                    <div
-                                        style={{
-                                            height: "530px", // Fixed full section height
-                                            display: "flex",
-                                            flexDirection: "column",
-                                            justifyContent: "flex-end" // keep the table at the bottom
-                                        }}
-                                    >
-                                        {/* Header */}
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                alignItems: "center",
-                                                marginBottom: "8px",
-                                                padding: "0 4px",
-                                                flexShrink: 0
-                                            }}
-                                        >
-                                            <span
-                                                style={{
-                                                    color: "#888",
-                                                    fontSize: "13px",
-                                                    fontWeight: "500"
-                                                }}
-                                            >
-                                                📋 All Sales Records ({allSalesRecords.length} total)
-                                            </span>
-
-                                            {isLoadingAllSales && (
-                                                <span
-                                                    style={{
-                                                        color: "#ffd700",
-                                                        fontSize: "12px"
-                                                    }}
-                                                >
-                                                    Loading...
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        {/* Scrollable Table Container */}
-                                        <div
-                                            style={{
-                                                height: "152px", // header + 3 rows, the rest scrolls
-                                                flexShrink: 0,
-                                                overflowY: "auto",
-                                                overflowX: "auto",
-                                                border: "1px solid #4a5568",
-                                                borderRadius: "0.5rem",
-                                                backgroundColor: "#1a1a2e"
-                                            }}
-                                        >
-                                            <table
-                                                style={{
-                                                    width: "100%",
-                                                    borderCollapse: "collapse",
-                                                    color: "white",
-                                                    fontSize: "13px",
-                                                    margin: 0
-                                                }}
-                                            >
-                                                {/* Transparent Sticky Header */}
-                                                <thead
-                                                    style={{
-                                                        position: "sticky",
-                                                        top: 0,
-                                                        zIndex: 1, // lower than dropdown
-                                                        background: "transparent",
-                                                        backdropFilter: "blur(1px)"
-                                                    }}
-                                                >
-                                                    <tr
-                                                        style={{
-                                                            backgroundColor: "transparent",
-                                                            borderBottom: "1px solid rgba(255,255,255,0.1)"
-                                                        }}
-                                                    >
-                                                        <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: "bold" }}>Bill No</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: "bold" }}>Customer</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: "bold" }}>Supplier</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: "bold" }}>Item Code</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "left", fontWeight: "bold" }}>Item Name</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "right", fontWeight: "bold" }}>Weight (kg)</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "right", fontWeight: "bold" }}>Price/kg</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "right", fontWeight: "bold" }}>Packs</th>
-                                                        <th style={{ padding: "10px 8px", textAlign: "right", fontWeight: "bold" }}>Total</th>
-                                                    </tr>
-                                                </thead>
-
-                                                <tbody>
-                                                    {isLoadingAllSales ? (
-                                                        <tr>
-                                                            <td
-                                                                colSpan="9"
-                                                                style={{
-                                                                    padding: "40px",
-                                                                    textAlign: "center",
-                                                                    color: "#888"
-                                                                }}
-                                                            >
-                                                                Loading sales records...
-                                                            </td>
-                                                        </tr>
-                                                    ) : allSalesRecords.length === 0 ? (
-                                                        <tr>
-                                                            <td
-                                                                colSpan="9"
-                                                                style={{
-                                                                    padding: "40px",
-                                                                    textAlign: "center",
-                                                                    color: "#888",
-                                                                    fontStyle: "italic"
-                                                                }}
-                                                            >
-                                                                No sales records found in database.
-                                                            </td>
-                                                        </tr>
-                                                    ) : (
-                                                        allSalesRecordRows
-                                                    )}
-                                                    {!isLoadingAllSales && sortedAllSalesRecords.length > recordsShown && (
-                                                        <tr>
-                                                            <td colSpan="9" style={{ padding: "8px" }}>
-                                                                <ShowMoreButton hidden={sortedAllSalesRecords.length - recordsShown} onClick={() => setRecordsShown(count => count + LIST_PAGE_SIZE)} />
-                                                            </td>
-                                                        </tr>
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                        </div>
-
-                                        {/* Footer Summary */}
-                                        {allSalesRecords.length > 0 && !isLoadingAllSales && (
-                                            <div
-                                                style={{
-                                                    padding: "12px",
-                                                    backgroundColor: "#0f0f23",
-                                                    borderRadius: "0.5rem",
-                                                    display: "flex",
-                                                    justifyContent: "space-between",
-                                                    marginTop: "6px",
-                                                    flexShrink: 0
-                                                }}
-                                            >
-                                                <span style={{ color: "#888", fontSize: "12px" }}>
-                                                    Total Records: {allSalesRecords.length}
-                                                </span>
-
-                                                <span style={{ color: "#888", fontSize: "12px" }}>
-                                                    Total Weight:{" "}
-                                                    {formatDecimal(allSalesRecordTotals.weight)}{" "}
-                                                    kg
-                                                </span>
-
-                                                <span
-                                                    style={{
-                                                        color: "#4ade80",
-                                                        fontSize: "12px",
-                                                        fontWeight: "bold"
-                                                    }}
-                                                >
-                                                    Total Value: Rs.{" "}
-                                                    {formatDecimal(allSalesRecordTotals.total)}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                                ) : null}
                             </div>
                         </div>
                     )}
