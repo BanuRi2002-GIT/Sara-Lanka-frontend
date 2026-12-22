@@ -193,7 +193,6 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
                                         </tfoot>
                                     </table>
                                 </div>
-                                <div className="mt-2">{tr("සාමාන්‍ය මිල")}: <b>{money(report.average)}</b></div>
                                 <div className="d-flex gap-2 mt-3">
                                     <button type="button" className="btn btn-secondary" onClick={() => setReport(null)}>← {tr("ආපසු")}</button>
                                     <button type="button" className="btn btn-success fw-bold" onClick={handlePrint}>🖨️ {tr("මුද්‍රණය")}</button>
