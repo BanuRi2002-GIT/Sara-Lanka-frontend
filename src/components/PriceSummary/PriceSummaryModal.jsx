@@ -47,17 +47,28 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
         e.preventDefault();
         if (!supplier || !item) return;
         const lines = sales.filter(s => up(s.supplier_code) === supplier && up(s.item_code) === item);
+        // One group per price per kg (highest first), each with its sale lines and a subtotal
         const byPrice = new Map();
         lines.forEach(s => {
             const price = num(s.price_per_kg);
-            const row = byPrice.get(price) || { price, lines: 0, packs: 0, weight: 0, value: 0 };
+            const row = byPrice.get(price) || { price, lines: 0, packs: 0, weight: 0, value: 0, sales: [] };
             row.lines += 1;
             row.packs += parseInt(s.packs) || 0;
             row.weight += num(s.weight);
             row.value += num(s.weight) * price;
+            row.sales.push({
+                date: s.Date ? String(s.Date).slice(0, 10) : (s.created_at ? String(s.created_at).slice(0, 10) : ''),
+                billNo: s.bill_no || '-',
+                customer: up(s.customer_code) || '-',
+                weight: num(s.weight),
+                price,
+                packs: parseInt(s.packs) || 0,
+                value: num(s.weight) * price,
+            });
             byPrice.set(price, row);
         });
         const rows = [...byPrice.values()].sort((a, b) => b.price - a.price);
+        rows.forEach(r => r.sales.sort((a, b) => String(a.billNo).localeCompare(String(b.billNo), undefined, { numeric: true })));
         const totals = rows.reduce((t, r) => ({
             lines: t.lines + r.lines, packs: t.packs + r.packs, weight: t.weight + r.weight, value: t.value + r.value,
         }), { lines: 0, packs: 0, weight: 0, value: 0 });
@@ -69,35 +80,41 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
         });
     };
 
+    const COLUMNS = [tr("🗓️ දිනය"), tr("බිල් අංකය"), tr("ගෙණුම්කරු කේතය"), tr("බර (kg)"), tr("මිල (1kg)"), tr("පැක්"), tr("මුළු මුදල (Rs.)")];
+
     const handlePrint = () => {
         if (!report) return;
-        const rowsHtml = report.rows.map(r => `
-            <tr><td style="text-align:right">${money(r.price)}</td><td style="text-align:center">${r.lines}</td>
-            <td style="text-align:center">${r.packs}</td><td style="text-align:right">${kg(r.weight)}</td>
-            <td style="text-align:right">${money(r.value)}</td></tr>`).join('');
+        const cell = 'border:1px solid #1e5a14;padding:6px 8px';
+        const body = report.rows.map(g => g.sales.map(l => `
+            <tr><td style="${cell};text-align:center">${l.date}</td><td style="${cell};text-align:center">${l.billNo}</td>
+            <td style="${cell};text-align:center">${l.customer}</td><td style="${cell};text-align:right">${kg(l.weight)}</td>
+            <td style="${cell};text-align:right">${money(l.price)}</td><td style="${cell};text-align:right">${l.packs}</td>
+            <td style="${cell};text-align:right;font-weight:bold">${money(l.value)}</td></tr>`).join('') + `
+            <tr style="background:#e2efda;font-weight:bold"><td colspan="3" style="${cell};text-align:right">${tr("මිල")} ${money(g.price)} ${tr("එකතුව:")}</td>
+            <td style="${cell};text-align:right">${kg(g.weight)}</td><td style="${cell}"></td>
+            <td style="${cell};text-align:right">${g.packs}</td><td style="${cell};text-align:right">${money(g.value)}</td></tr>`).join('');
         printHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-            body{font-family:Arial,sans-serif;padding:16px;color:#000} table{width:100%;border-collapse:collapse;font-size:14px}
-            th,td{border:1px solid #000;padding:5px 8px} th{background:#eee}
+            body{font-family:Arial,sans-serif;padding:16px;color:#000} table{width:100%;border-collapse:collapse;font-size:13px}
         </style></head><body>
             <h3 style="margin:0 0 4px">${SHOP_NAME} — ${tr("මිල එකතුව")}</h3>
             <div style="margin-bottom:10px">${tr("සැපයුම්කරු")}: <b>${report.supplier}</b> &nbsp; ${tr("භාණ්ඩය")}: <b>${report.item}${report.itemName ? ' - ' + report.itemName : ''}</b> &nbsp; ${new Date().toLocaleDateString('en-GB')}</div>
-            <table><thead><tr><th>${tr("මිල (කි.ග්‍රෑ.)")}</th><th>${tr("වාර")}</th><th>${tr("මලු")}</th><th>${tr("බර (kg)")}</th><th>${tr("අගය")}</th></tr></thead>
-            <tbody>${rowsHtml}</tbody>
-            <tfoot><tr style="font-weight:bold"><td>${tr("එකතුව")}</td><td style="text-align:center">${report.totals.lines}</td>
-            <td style="text-align:center">${report.totals.packs}</td><td style="text-align:right">${kg(report.totals.weight)}</td>
-            <td style="text-align:right">${money(report.totals.value)}</td></tr></tfoot></table>
-            <div style="margin-top:8px">${tr("සාමාන්‍ය මිල")}: <b>${money(report.average)}</b></div>
+            <table><thead><tr>${COLUMNS.map(c => `<th style="${cell};background:#fff;font-weight:bold;text-align:center">${c}</th>`).join('')}</tr></thead>
+            <tbody>${body}</tbody>
+            <tfoot><tr style="font-weight:bold;background:#c6e0b4"><td colspan="3" style="${cell};text-align:right">${tr("මුළු එකතුව:")}</td>
+            <td style="${cell};text-align:right">${kg(report.totals.weight)}</td><td style="${cell};text-align:right">${money(report.average)}</td>
+            <td style="${cell};text-align:right">${report.totals.packs}</td><td style="${cell};text-align:right">${money(report.totals.value)}</td></tr></tfoot></table>
         </body></html>`);
     };
 
     if (!isOpen) return null;
 
-    const th = { backgroundColor: '#343a40', color: '#fff', padding: '8px', border: '1px solid #555' };
-    const td = { padding: '7px 8px', border: '1px solid #dee2e6', color: '#000' };
+    // Same look as the GRN sales report: white header, green lines, light grey rows
+    const th = { backgroundColor: '#fff', color: '#000', padding: '10px 8px', border: '1px solid #1e5a14', fontWeight: 'bold', textAlign: 'center', whiteSpace: 'nowrap' };
+    const td = { padding: '7px 8px', border: '1px solid #1e5a14', color: '#000' };
 
     return (
         <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1050 }} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-            <div className={`modal-dialog ${report ? 'modal-lg' : 'modal-md'}`}>
+            <div className={`modal-dialog ${report ? 'modal-xl' : 'modal-md'}`}>
                 <div className="modal-content" style={{ borderRadius: '12px', border: 'none', overflow: 'hidden' }}>
                     <div className="modal-header" style={{ backgroundColor: '#A6CAF0' }}>
                         <h5 className="modal-title fw-bold" style={{ color: '#000' }}>{tr("මිල එකතුව")}</h5>
@@ -136,37 +153,46 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
                                 <div className="mb-2 fw-bold">
                                     {tr("සැපයුම්කරු")}: {report.supplier} &nbsp;·&nbsp; {tr("භාණ්ඩය")}: {report.item}{report.itemName ? ` - ${report.itemName}` : ''}
                                 </div>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
-                                    <thead>
-                                        <tr>
-                                            <th style={{ ...th, textAlign: 'right' }}>{tr("මිල (කි.ග්‍රෑ.)")}</th>
-                                            <th style={{ ...th, textAlign: 'center' }}>{tr("වාර")}</th>
-                                            <th style={{ ...th, textAlign: 'center' }}>{tr("මලු")}</th>
-                                            <th style={{ ...th, textAlign: 'right' }}>{tr("බර (kg)")}</th>
-                                            <th style={{ ...th, textAlign: 'right' }}>{tr("අගය")}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {report.rows.map(r => (
-                                            <tr key={r.price}>
-                                                <td style={{ ...td, textAlign: 'right', fontWeight: 'bold' }}>{money(r.price)}</td>
-                                                <td style={{ ...td, textAlign: 'center' }}>{r.lines}</td>
-                                                <td style={{ ...td, textAlign: 'center' }}>{r.packs}</td>
-                                                <td style={{ ...td, textAlign: 'right' }}>{kg(r.weight)}</td>
-                                                <td style={{ ...td, textAlign: 'right' }}>{money(r.value)}</td>
+                                <div style={{ backgroundColor: '#2b5f19', padding: '10px', borderRadius: '6px', overflowX: 'auto' }}>
+                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', backgroundColor: '#ececec' }}>
+                                        <thead>
+                                            <tr>{COLUMNS.map(c => <th key={c} style={th}>{c}</th>)}</tr>
+                                        </thead>
+                                        <tbody>
+                                            {report.rows.map(g => (
+                                                <React.Fragment key={g.price}>
+                                                    {g.sales.map((l, i) => (
+                                                        <tr key={i}>
+                                                            <td style={{ ...td, textAlign: 'center' }}>{l.date}</td>
+                                                            <td style={{ ...td, textAlign: 'center' }}>{l.billNo}</td>
+                                                            <td style={{ ...td, textAlign: 'center' }}>{l.customer}</td>
+                                                            <td style={{ ...td, textAlign: 'right' }}>{kg(l.weight)}</td>
+                                                            <td style={{ ...td, textAlign: 'right' }}>{money(l.price)}</td>
+                                                            <td style={{ ...td, textAlign: 'right' }}>{l.packs}</td>
+                                                            <td style={{ ...td, textAlign: 'right', fontWeight: 'bold' }}>{money(l.value)}</td>
+                                                        </tr>
+                                                    ))}
+                                                    <tr style={{ backgroundColor: '#e2efda', fontWeight: 'bold' }}>
+                                                        <td colSpan={3} style={{ ...td, textAlign: 'right' }}>{tr("මිල")} {money(g.price)} {tr("එකතුව:")}</td>
+                                                        <td style={{ ...td, textAlign: 'right' }}>{kg(g.weight)}</td>
+                                                        <td style={td}></td>
+                                                        <td style={{ ...td, textAlign: 'right' }}>{g.packs}</td>
+                                                        <td style={{ ...td, textAlign: 'right' }}>{money(g.value)}</td>
+                                                    </tr>
+                                                </React.Fragment>
+                                            ))}
+                                        </tbody>
+                                        <tfoot>
+                                            <tr style={{ backgroundColor: '#c6e0b4', fontWeight: 'bold' }}>
+                                                <td colSpan={3} style={{ ...td, textAlign: 'right' }}>{tr("මුළු එකතුව:")}</td>
+                                                <td style={{ ...td, textAlign: 'right' }}>{kg(report.totals.weight)}</td>
+                                                <td style={{ ...td, textAlign: 'right' }} title={tr("සාමාන්‍ය මිල")}>{money(report.average)}</td>
+                                                <td style={{ ...td, textAlign: 'right' }}>{report.totals.packs}</td>
+                                                <td style={{ ...td, textAlign: 'right' }}>{money(report.totals.value)}</td>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                    <tfoot>
-                                        <tr style={{ backgroundColor: '#e9ecef', fontWeight: 'bold' }}>
-                                            <td style={td}>{tr("එකතුව")}</td>
-                                            <td style={{ ...td, textAlign: 'center' }}>{report.totals.lines}</td>
-                                            <td style={{ ...td, textAlign: 'center' }}>{report.totals.packs}</td>
-                                            <td style={{ ...td, textAlign: 'right' }}>{kg(report.totals.weight)}</td>
-                                            <td style={{ ...td, textAlign: 'right' }}>{money(report.totals.value)}</td>
-                                        </tr>
-                                    </tfoot>
-                                </table>
+                                        </tfoot>
+                                    </table>
+                                </div>
                                 <div className="mt-2">{tr("සාමාන්‍ය මිල")}: <b>{money(report.average)}</b></div>
                                 <div className="d-flex gap-2 mt-3">
                                     <button type="button" className="btn btn-secondary" onClick={() => setReport(null)}>← {tr("ආපසු")}</button>
