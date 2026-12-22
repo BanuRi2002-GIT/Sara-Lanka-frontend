@@ -94,7 +94,7 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                 placeholder={tr("සැපයුම්කරු")}
                 onFocus={(e) => { e.target.select(); open(); }}
                 onClick={() => { if (!isOpen) open(); }}
-                onChange={(e) => { setQuery(e.target.value); setIsOpen(true); setActive(0); }}
+                onChange={(e) => { setQuery(e.target.value.toUpperCase()); setIsOpen(true); setActive(0); }} // always capitals
                 onKeyDown={handleKeyDown}
                 onBlur={commit}
                 className="px-2 py-1 font-bold text-xs border rounded bg-white text-black placeholder-gray-500 w-full"

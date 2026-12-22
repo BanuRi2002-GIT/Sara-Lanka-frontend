@@ -14,6 +14,7 @@ import { SHOP_NAME } from '../../config/shop';
 import { APP_BASE } from '../../config/paths';
 import { tr, getLang, setLang, LANGUAGES } from '../../i18n';
 import { flushSaleQueue } from '../SalesEntry/saleQueue';
+import LoanSmsPanel, { LOAN_SMS_CSS } from '../LoanManager/LoanSmsPanel';
 
 const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
     const location = useLocation();
@@ -43,6 +44,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
     const [isSalesReportModalOpen, setIsSalesReportModalOpen] = useState(false);
     const [isGrnReportModalOpen, setIsGrnReportModalOpen] = useState(false);
     const [isDayProcessModalOpen, setIsDayProcessModalOpen] = useState(false);
+    const [isSmsPanelOpen, setIsSmsPanelOpen] = useState(false); // 📱 text.lk SMS settings
 
     // === Mobile nav collapse ===
     const [isNavOpen, setIsNavOpen] = useState(false);
@@ -241,6 +243,15 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                         {user && (
                             <div className="d-flex align-items-center text-white py-2 py-lg-0">
                                 <span className="me-3 fw-bold" style={{ color: '#ff4444', fontSize: '1.1rem' }}>{settingValue}</span>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-light me-3"
+                                    style={{ fontWeight: 'bold' }}
+                                    onClick={() => setIsSmsPanelOpen(true)}
+                                    title={tr("SMS සැකසුම් (text.lk)")}
+                                >
+                                    📱 SMS
+                                </button>
                                 <div className="btn-group btn-group-sm me-3" role="group" aria-label="Language">
                                     <button
                                         type="button"
@@ -355,6 +366,12 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
             <GrnSalesOverviewReport2 isOpen={isGrnSalesOverviewReport2Open} onClose={closeGrnSalesOverviewReport2} />
             <SalesReportModal isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
             <GrnReportModal isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
+            {isSmsPanelOpen && (
+                <>
+                    <style>{LOAN_SMS_CSS}</style>
+                    <LoanSmsPanel onClose={() => setIsSmsPanelOpen(false)} />
+                </>
+            )}
             <DayProcessModal isOpen={isDayProcessModalOpen} onClose={closeDayProcessModal} />
         </div>
     );
