@@ -1756,9 +1756,12 @@ const SupplierReport = () => {
 </html>`;
     }, [selectedSupplier, supplierDetails, totalPacksSum, totalsupplierSales, itemSummaryData, billSize, advanceAmount, payingAmount, totalCustomerPackCost, farmerLoanTotal, isBulkPrintEnabled, totalGross, totalCommissionAmount]);
 
-    // F4: open the app's own print window. Nothing is marked printed until Print is pressed.
+    // F4: print straight away (no preview window): a new bill is finalized (bill number + SMS) and printed.
+    const printingNowRef = useRef(false);
+    const executePrintJobRef = useRef(null);
     const handlePrint = useCallback(() => {
         if (!supplierDetails || supplierDetails.length === 0) return;
+        if (printingNowRef.current) return; // F4 pressed twice: one bill only
 
         // Pause auto-refresh while the print window is open
         isPrintingOrUpdatingRef.current = true;
@@ -1824,8 +1827,7 @@ const SupplierReport = () => {
     `;
         };
 
-        setPrintJob({
-            previewHtml: buildDocument(isUnprintedBill ? '—' : selectedBillNo),
+        executePrintJobRef.current?.({
             buildDocument,
             isUnprinted: isUnprintedBill,
             billNo: selectedBillNo,
@@ -1834,8 +1836,6 @@ const SupplierReport = () => {
             advanceAmount,
             supplierCode: selectedSupplier,
             isA4,
-            busy: false,
-            error: '',
         });
     }, [supplierDetails, selectedBillNo, isUnprintedBill, phoneNo, advanceAmount, selectedSupplier, getBillContent, getA4Content, printFormat]);
 
@@ -1846,11 +1846,10 @@ const SupplierReport = () => {
     };
 
     // Print in the print window: finalize a new bill (bill number + SMS), then print
-    const executePrintJob = async () => {
-        const job = printJob;
-        if (!job || job.busy) return;
-
-        setPrintJob(prev => (prev ? { ...prev, busy: true, error: '' } : prev));
+    const executePrintJob = async (job) => {
+        if (!job || printingNowRef.current) return;
+        printingNowRef.current = true;
+        try {
         let finalBillNo = job.billNo;
 
         if (job.isUnprinted) {
@@ -1864,7 +1863,8 @@ const SupplierReport = () => {
                 finalBillNo = response.data.new_bill_no;
             } catch (err) {
                 console.error('Finalize Error:', err);
-                setPrintJob(prev => (prev ? { ...prev, busy: false, error: `Bill could not be finalized: ${extractApiErrorMessage(err, 'Unknown error')}` } : prev));
+                isPrintingOrUpdatingRef.current = false;
+                alert(`Bill could not be finalized: ${extractApiErrorMessage(err, 'Unknown error')}`);
                 return;
             }
         }
@@ -1896,7 +1896,11 @@ const SupplierReport = () => {
         setSelectionCriteria(null);
         isPrintingOrUpdatingRef.current = false;
         resetDetails();
+        } finally {
+            printingNowRef.current = false;
+        }
     };
+    executePrintJobRef.current = executePrintJob;
 
     // --- Keyboard event listener ---
     useEffect(() => {
@@ -2520,7 +2524,7 @@ const SupplierReport = () => {
                 <PrintPreviewDialog
                     html={printJob.previewHtml}
                     title={`${tr("ගොවි බිල මුද්‍රණය / Print supplier bill —")} ${printJob.supplierCode}`}
-                    onPrint={executePrintJob}
+                    onPrint={() => executePrintJob(printJob)}
                     onCancel={handleCancelPrintJob}
                     busy={printJob.busy}
                     error={printJob.error}
