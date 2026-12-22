@@ -30,7 +30,8 @@ const routes = {
     ttsSpeak: "/tts/speak"
 };
 
-const POLL_INTERVAL_MS = 15000;
+const POLL_INTERVAL_MS = 30000;       // full list, as a safety net
+const VERSION_POLL_MS = 2000;         // quick "did anything change?" check for live sidebars
 const LIST_PAGE_SIZE = 150; // long lists show this many rows; "Show more" adds the same again
 
 const UNSAVED_LINES_MESSAGE = tr("සමහර වාර්තා තවම සුරැකී නැත. අන්තර්ජාල සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.");
@@ -1205,24 +1206,27 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     const refreshInFlightRef = useRef(false);
     const printJobOpenRef = useRef(false);
     printJobOpenRef.current = !!printJob;
+    // True when the server's list is now on screen (or was already); false when skipped or failed
     const fetchSalesOnly = async () => {
-        if (refreshInFlightRef.current || document.hidden || printJobOpenRef.current) return;
-        if (saleQueue.isBusy || holdRequestRef.current || pendingSaveRequestsRef.current.length > 0) return;
+        if (refreshInFlightRef.current || document.hidden || printJobOpenRef.current) return false;
+        if (saleQueue.isBusy || holdRequestRef.current || pendingSaveRequestsRef.current.length > 0) return false;
 
         refreshInFlightRef.current = true;
         const versionAtStart = localSalesVersionRef.current;
         try {
             // Kept as text: an unchanged list is recognised without parsing or rendering anything
             const { data: text } = await api.get(routes.sales, { transformResponse: [raw => raw] });
-            if (localSalesVersionRef.current !== versionAtStart) return;
-            if (text === lastSalesResponseRef.current) return;
+            if (localSalesVersionRef.current !== versionAtStart) return false;
+            if (text === lastSalesResponseRef.current) return true;
             const data = JSON.parse(text);
             const salesData = data.data || data.sales || data || [];
-            if (!Array.isArray(salesData)) return;
+            if (!Array.isArray(salesData)) return false;
             commitAllSales(salesData);
             lastSalesResponseRef.current = text;
+            return true;
         } catch (error) {
             console.error("Failed to refresh sales data:", error);
+            return false;
         } finally {
             refreshInFlightRef.current = false;
         }
@@ -1231,6 +1235,29 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // Poll the database periodically so the printed/unprinted sidebars stay live without reloading the page.
     useEffect(() => {
         const interval = setInterval(fetchSalesOnly, POLL_INTERVAL_MS);
+        return () => clearInterval(interval);
+    }, []);
+
+    // Live sidebars: every 2 s ask the server for a tiny fingerprint of the sales list and fetch
+    // the list only when it changed (a bill printed, held or entered on another computer).
+    useEffect(() => {
+        let lastVersion = null;
+        let checking = false;
+        let supported = true;
+        const check = async () => {
+            if (!supported || checking || document.hidden || printJobOpenRef.current) return;
+            checking = true;
+            try {
+                const { data } = await api.get(`${routes.sales}/version`);
+                const version = data?.version;
+                if (version && version !== lastVersion && await fetchSalesOnly()) lastVersion = version;
+            } catch (error) {
+                if (error?.response?.status === 404) supported = false; // older server: 30 s refresh only
+            } finally {
+                checking = false;
+            }
+        };
+        const interval = setInterval(check, VERSION_POLL_MS);
         return () => clearInterval(interval);
     }, []);
 
@@ -1758,7 +1785,12 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         }, 0);
     };
 
+    // Set while the screen is being cleared (F1/F5): the supplier box, losing the cursor at that
+    // moment, must not put its typed supplier back into the cleared form.
+    const clearingFormRef = useRef(false);
     const handleClearForm = (clearBillNo = false) => {
+        clearingFormRef.current = true;
+        setTimeout(() => { clearingFormRef.current = false; }, 0);
         cancelLoanRequest();
         setFormData(initialFormData);
         updateState({
@@ -2138,6 +2170,12 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // F5 (hold bill): the bill moves to the unprinted list and the screen clears at once; the
     // server is told in the background. If the server refuses, the records are put back.
     const holdInFlightRef = useRef(false);
+    // Every entry field empty, no bill selected, cursor back in the customer box
+    const clearScreenForNextBill = () => {
+        handleClearForm();
+        updateState({ selectedUnprintedCustomer: null, selectedPrintedCustomer: null });
+        refs.customer_code_input.current?.focus();
+    };
     const handleMarkAllProcessed = async () => {
         if (holdInFlightRef.current) return;
         holdInFlightRef.current = true;
@@ -2150,16 +2188,18 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
             const salesToProcess = allSalesRef.current.filter(s =>
                 !s._pending && s.id && (s.bill_printed === 'N' || !s.bill_printed || s.bill_printed === ''));
-            if (salesToProcess.length === 0) return;
+            if (salesToProcess.length === 0) {
+                // Nothing to hold: F5 still gives a clean screen
+                clearScreenForNextBill();
+                return;
+            }
 
             const ids = new Set(salesToProcess.map(s => s.id));
             const previousStatus = new Map(salesToProcess.map(s => [s.id, s.bill_printed]));
 
             // --- Instant UI ---
             commitAllSales(prev => prev.map(s => ids.has(s.id) ? { ...s, bill_printed: "N" } : s));
-            handleClearForm();
-            updateState({ selectedUnprintedCustomer: null, selectedPrintedCustomer: null });
-            refs.customer_code_input.current?.focus();
+            clearScreenForNextBill();
 
             // --- Server in the background ---
             const rollback = (reason) => {
@@ -2271,6 +2311,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
         if (!salesData.length) {
             alert(tr("මුද්‍රණය කිරීමට දත්ත නොමැත!"));
+            clearScreenForNextBill();
             return;
         }
 
@@ -2333,11 +2374,16 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             busy: false,
             error: '',
         });
+        // The print window has everything it needs: the entry fields are cleared right away
+        // (isManualClear keeps the bill's customer code from being filled back in behind it)
+        handleClearForm();
+        updateState({ isManualClear: true });
     };
 
     // Cancel in the print window: nothing was marked, the bill stays where it is
     const handleCancelPrintJob = () => {
         setPrintJob(null);
+        updateState({ isManualClear: false }); // back to the bill that was not printed
         refs.customer_code_input.current?.focus();
     };
 
@@ -2460,7 +2506,9 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 window.location.reload();
             }
             if (selectedPrintedCustomer && e.key === "F5") {
+                // A printed bill is not held again; F5 just clears the screen
                 e.preventDefault();
+                clearScreenForNextBill();
                 return;
             }
             if (e.key === "F1") {
@@ -2640,7 +2688,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
                                     <div className="w-full" style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", columnGap: "8px", alignItems: "end", marginTop: "8px" }}>
                                         <div style={{ gridColumnStart: 1, gridColumnEnd: 3 }}>
-                                            <SupplierPicker ref={refs.supplier_code} suppliers={suppliers} value={formData.supplier_code} onChange={(code) => handleInputChange("supplier_code", code)} onEnter={(e) => handleKeyDown(e, "supplier_code")} style={{ width: "150px", backgroundColor: '#0d0d4d', border: '1px solid #4a5568', color: 'white', height: '44px', fontSize: '1.25rem', padding: '0 1rem', borderRadius: '0.5rem', boxSizing: 'border-box' }} />
+                                            <SupplierPicker ref={refs.supplier_code} suppliers={suppliers} value={formData.supplier_code} onChange={(code) => { if (!clearingFormRef.current) handleInputChange("supplier_code", code); }} onEnter={(e) => handleKeyDown(e, "supplier_code")} style={{ width: "150px", backgroundColor: '#0d0d4d', border: '1px solid #4a5568', color: 'white', height: '44px', fontSize: '1.25rem', padding: '0 1rem', borderRadius: '0.5rem', boxSizing: 'border-box' }} />
                                         </div>
                                         <div style={{ gridColumnStart: 5, gridColumnEnd: 7, marginLeft: "-120px", marginRight: "-2px", position: "relative", zIndex: 5 }}>
                                             {(() => {
