@@ -4,6 +4,7 @@ import api from '../../api';
 import Sidebar from '../Sidebar';
 import { APP_BASE } from '../../config/paths';
 import { tr } from '../../i18n';
+import LoanSmsPanel, { LOAN_SMS_CSS } from './LoanSmsPanel';
 
 const formatCustomerOptions = (customers) => customers.map(c => ({
     value: c.id,
@@ -31,6 +32,7 @@ const getInitialFormState = () => ({
     settling_way: 'cash',
     customer_id: null,
     customer_short_name: '', // typed-in customer name when not picked from the list
+    telephone_no: '', // typed phone for SMS, saved for a customer / farmer that has none
     supplier_code: null,
     bill_no: '',
     amount: '',
@@ -48,6 +50,14 @@ const getInitialFormState = () => ({
     return_packs: '',
     return_reason: '',
 });
+
+// 0771234567 / 771234567 / +94771234567 -> 0771234567, or '' when it is not a usable mobile number
+const smsPhone = (phone) => {
+    let d = String(phone || '').replace(/\D/g, '');
+    if (d.length === 11 && d.startsWith('94')) d = '0' + d.slice(2);
+    if (d.length === 9 && d.startsWith('7')) d = '0' + d;
+    return /^07\d{8}$/.test(d) ? d : '';
+};
 
 const LoanManager = () => {
     const [form, setForm] = useState(getInitialFormState());
@@ -245,6 +255,39 @@ const LoanManager = () => {
         });
     };
 
+    // 📱 SMS button: text.lk settings / monthly SMS / log, with the live text.lk balance
+    const [showSms, setShowSms] = useState(false);
+    const [smsWorking, setSmsWorking] = useState(null);   // null = not known yet
+    const [smsBalance, setSmsBalance] = useState(null);
+    const onSmsBalance = useCallback((b) => setSmsBalance(b?.ok ? b.balance : null), []);
+    const loadSmsBalance = useCallback(() => {
+        api.get('/loan-sms/balance').then(r => onSmsBalance(r.data)).catch(() => {});
+    }, [onSmsBalance]);
+    useEffect(() => {
+        api.get('/loan-sms/settings').then(({ data }) => {
+            setSmsWorking(!!data.working);
+            if (data.working) loadSmsBalance();
+        }).catch(() => setSmsWorking(false));
+    }, [loadSmsBalance]);
+
+    // Loan given / settled: who gets the SMS (customer or farmer saved in the database with a phone)
+    const [smsNote, setSmsNote] = useState('');
+    const smsParty = useMemo(() => {
+        if (isCustomerRelated) {
+            const typed = String(form.customer_short_name || '').toUpperCase();
+            return customersRaw.find(c => c.id === form.customer_id)
+                || (typed ? customersRaw.find(c => String(c.short_name || '').toUpperCase() === typed) : null)
+                || null;
+        }
+        if (isFarmerRelated && form.supplier_code) {
+            const code = String(form.supplier_code).toUpperCase().trim();
+            return suppliersRaw.find(s => String(s.code || '').toUpperCase().trim() === code) || null;
+        }
+        return null;
+    }, [isCustomerRelated, isFarmerRelated, form.customer_id, form.customer_short_name, form.supplier_code, customersRaw, suppliersRaw]);
+    const partyChosen = isCustomerRelated ? !!(form.customer_id || form.customer_short_name) : (isFarmerRelated && !!form.supplier_code);
+    const savedPhone = smsPhone(smsParty?.telephone_no);
+
     const handleSubmit = async (e, isReturn = false) => {
         e.preventDefault();
         setLoading(true);
@@ -261,14 +304,18 @@ const LoanManager = () => {
         }
 
         try {
-            const payload = isEditMode ? { ...formData, _method: 'PUT' } : formData;
-            await api({ url, method: 'POST', data: payload });
+            const payload = isEditMode ? { ...formData, _method: 'PUT' } : { ...formData, send_sms: !isReturn };
+            const res = await api({ url, method: 'POST', data: payload });
+            const sms = !isEditMode ? res?.data?.sms : null;
+            setSmsNote(sms?.message || '');
+            if (sms?.status === 'queued') setTimeout(loadSmsBalance, 6000); // balance after the SMS goes
             
             // ⭐ Pass the current description back into the reset function
             handleCancelEdit(currentDescription);
             
             fetchData();
             fetchCustomers();
+            if (formData.telephone_no) fetchSuppliers();
         } catch (error) {
             alert(error.response?.data?.message || 'An unexpected error occurred.');
         } finally {
@@ -359,7 +406,25 @@ const LoanManager = () => {
                 `}</style>
 
                 <div className="custom-card">
-                    <h3 className="mb-4">{tr("ණය කළමනාකරණ පුවරුව")}</h3>
+                    <style>{LOAN_SMS_CSS}</style>
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+                        <h3 className="m-0">{tr("ණය කළමනාකරණ පුවරුව")}</h3>
+                        <button
+                            type="button"
+                            className={`btn fw-bold ${smsWorking ? 'btn-success' : 'btn-outline-light'}`}
+                            onClick={() => setShowSms(true)}
+                            title={smsWorking ? 'SMS ක්‍රියාත්මකයි' : 'text.lk විස්තර ඇතුළත් කරන්න'}
+                        >
+                            📱 SMS{smsWorking === false ? ' ⚠ සකසා නැත' : smsWorking ? (smsBalance != null ? ` ✓ · ශේෂය ${smsBalance}` : ' ✓') : ''}
+                        </button>
+                    </div>
+                    {showSms && (
+                        <LoanSmsPanel
+                            onClose={() => setShowSms(false)}
+                            onSettingsChanged={(st) => setSmsWorking(!!st?.working)}
+                            onBalance={onSmsBalance}
+                        />
+                    )}
 
                     <form ref={formRef} onSubmit={e => handleSubmit(e, isReturns)} onKeyDown={handleFormKeyDown} className="p-3 border border-2 border-dark rounded bg-custom-dark">
                         <div className="row gy-2">
@@ -500,12 +565,41 @@ const LoanManager = () => {
                                 </div>
                             )}
 
+                            {/* SMS to the customer / farmer when a loan is given or settled */}
+                            {isLoanRelated && !isEditMode && partyChosen && (
+                                <div className="col-12 mt-2">
+                                    {!smsParty ? (
+                                        <span className="small fw-bold text-warning">📱 {tr("දත්ත ගබඩාවේ නැති කේතයක් · SMS නොයැවේ")}</span>
+                                    ) : savedPhone ? (
+                                        <span className="small fw-bold" style={{ color: '#b9f6ca' }}>📱 {tr("SMS ස්වයංක්‍රීයව යැවේ")} → {savedPhone}</span>
+                                    ) : (
+                                        <div className="d-flex flex-wrap align-items-center gap-2">
+                                            <input
+                                                type="tel"
+                                                className="form-control form-control-sm"
+                                                style={{ maxWidth: 260 }}
+                                                name="telephone_no"
+                                                value={form.telephone_no}
+                                                onChange={handleInputChange}
+                                                placeholder={tr("📱 දුරකථන අංකය (SMS සඳහා) උදා: 0771234567")}
+                                            />
+                                            <span className="small fw-bold text-warning">
+                                                {smsPhone(form.telephone_no)
+                                                    ? `📱 ${tr("අංකය සුරැකී SMS යැවේ")} → ${smsPhone(form.telephone_no)}`
+                                                    : `📱 ${tr("දුරකථන අංකයක් නැත · SMS නොයැවේ")}`}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
                             {!isReturns && (
                                 <div className="col-12 mt-3">
                                     <button type="submit" className={`btn btn-sm ${isEditMode ? 'btn-success' : 'btn-light'}`} id="submitButton" disabled={loading || (isCustomerRelated && creditLimitMessage)}>
                                         {isEditMode ? 'Update Loan' : 'Add'}
                                     </button>
                                     {isEditMode && <button type="button" className="btn btn-sm btn-secondary ms-2" onClick={() => handleCancelEdit(form.description)}>Cancel</button>}
+                                    {smsNote && <span className="small fw-bold ms-3" style={{ color: '#b9f6ca' }}>{smsNote}</span>}
                                 </div>
                             )}
                         </div>
