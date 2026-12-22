@@ -15,6 +15,7 @@ import { APP_BASE } from '../../config/paths';
 import { tr, getLang, setLang, LANGUAGES } from '../../i18n';
 import { flushSaleQueue } from '../SalesEntry/saleQueue';
 import LoanSmsPanel, { LOAN_SMS_CSS } from '../LoanManager/LoanSmsPanel';
+import PriceSummaryModal from '../PriceSummary/PriceSummaryModal';
 
 const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
     const location = useLocation();
@@ -45,6 +46,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
     const [isGrnReportModalOpen, setIsGrnReportModalOpen] = useState(false);
     const [isDayProcessModalOpen, setIsDayProcessModalOpen] = useState(false);
     const [isSmsPanelOpen, setIsSmsPanelOpen] = useState(false); // 📱 text.lk SMS settings
+    const [isPriceSummaryOpen, setIsPriceSummaryOpen] = useState(false); // මිල එකතුව report
 
     // === Mobile nav collapse ===
     const [isNavOpen, setIsNavOpen] = useState(false);
@@ -353,6 +355,13 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                         >
                             {tr("සැපයුම් වාර්තාව")}
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => setIsPriceSummaryOpen(true)}
+                            style={navTextBtn}
+                        >
+                            {tr("මිල එකතුව")}
+                        </button>
                     </div>
                 </nav>
             )}
@@ -366,6 +375,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
             <GrnSalesOverviewReport2 isOpen={isGrnSalesOverviewReport2Open} onClose={closeGrnSalesOverviewReport2} />
             <SalesReportModal isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
             <GrnReportModal isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
+            <PriceSummaryModal isOpen={isPriceSummaryOpen} onClose={() => setIsPriceSummaryOpen(false)} />
             {isSmsPanelOpen && (
                 <>
                     <style>{LOAN_SMS_CSS}</style>

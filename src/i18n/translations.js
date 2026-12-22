@@ -1,6 +1,14 @@
 // Sinhala (key) -> English (value). Keys must match the text passed to tr() exactly
 // (after trimming and collapsing whitespace).
 const EN = {
+    // ---- මිල එකතුව (price summary) ----
+    "මිල එකතුව": "Price Summary",
+    "සැපයුම්කරු කේතය": "Supplier Code",
+    "භාණ්ඩ කේතය": "Item Code",
+    "මිල (කි.ග්‍රෑ.)": "Price (per kg)",
+    "වාර": "Lines",
+    "සාමාන්‍ය මිල": "Average Price",
+    "අද විකුණුම් නොමැත": "No sales today",
     // ---- Shop / headers ----
     "නිව්සර ලංකා": "Newsara Lanka",
     "මංජු සහ සහෝදරයෝ": "Manju & Brothers",
