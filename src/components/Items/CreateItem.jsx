@@ -7,8 +7,8 @@ const CreateItem = () => {
     const [formData, setFormData] = useState({
         no: '',
         type: '',
-        pack_cost: '',
-        pack_due: '',
+        pack_cost: 0,
+        pack_due: 0,
         bag_real_price: '' // Added new field
     });
     const [errors, setErrors] = useState({});
@@ -81,36 +81,6 @@ const CreateItem = () => {
                                     required
                                 />
                                 {errors.type && <div className="invalid-feedback">{errors.type[0]}</div>}
-                            </div>
-
-                            <div className="mb-3">
-                                <label htmlFor="pack_cost" className="form-label">{tr("මල්ලක අගය")}</label>
-                                <input 
-                                    type="number"
-                                    id="pack_cost"
-                                    name="pack_cost"
-                                    step="0.01"
-                                    value={formData.pack_cost}
-                                    onChange={handleChange}
-                                    className={`form-control ${errors.pack_cost ? 'is-invalid' : ''}`}
-                                    required
-                                />
-                                {errors.pack_cost && <div className="invalid-feedback">{errors.pack_cost[0]}</div>}
-                            </div>
-
-                            <div className="mb-3">
-                                <label htmlFor="pack_due" className="form-label">{tr("මල්ලක කුලිය")}</label>
-                                <input 
-                                    type="number"
-                                    id="pack_due"
-                                    name="pack_due"
-                                    step="0.01"
-                                    value={formData.pack_due}
-                                    onChange={handleChange}
-                                    className={`form-control ${errors.pack_due ? 'is-invalid' : ''}`}
-                                    required
-                                />
-                                {errors.pack_due && <div className="invalid-feedback">{errors.pack_due[0]}</div>}
                             </div>
 
                             {/* --- New Field: Bag Real Price --- */}

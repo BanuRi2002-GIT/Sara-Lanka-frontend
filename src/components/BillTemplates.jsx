@@ -53,7 +53,7 @@ export const ThermalBillHTML = ({ salesData, billNo, customerName, mobile, globa
         const weight = s.weight;
         const price = s.price_per_kg;
         const packs = s.packs;
-        const packCost = s.CustomerPackCost;
+        const packCost = 0; // pack cost is no longer charged
 
         if (!consolidatedSummary[itemName]) consolidatedSummary[itemName] = { totalWeight: 0, totalPacks: 0 };
         consolidatedSummary[itemName].totalWeight += weight;
@@ -206,7 +206,7 @@ export const A4BillHTML = ({ salesData, billNo, customerName, mobile, globalLoan
         const weight = s.weight;
         const price = s.price_per_kg;
         const packs = s.packs;
-        const packCost = s.CustomerPackCost;
+        const packCost = 0; // pack cost is no longer charged
         const itemTotal = weight * price;
 
         totalSales += itemTotal;
@@ -382,7 +382,6 @@ export const A4BillHTML = ({ salesData, billNo, customerName, mobile, globalLoan
             ${isLastPage ? `
             <div class="totals-section">
                 <div class="total-row"><span>${tr("භාණ්ඩ එකතුව:")}</span><span>${tr("රු.")} ${formatNumber(totalSales)}</span></div>
-                <div class="total-row"><span>${tr("මලු වියදම:")}</span><span>${tr("රු.")} ${formatNumber(totalPackCost)}</span></div>
                 ${globalLoanAmount !== 0 ? `<div class="total-row"><span>${tr("පෙර ණය:")}</span><span>${tr("රු.")} ${formatNumber(Math.abs(globalLoanAmount))}</span></div>` : ''}
                 <div class="net-total">
                     <span>${tr("මුළු ගෙවිය යුතු මුදල:")}</span>

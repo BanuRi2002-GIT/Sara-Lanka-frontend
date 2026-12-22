@@ -177,7 +177,7 @@ const SupplierDetailsModal = ({ isOpen, onClose, supplierCode, billNo: initialBi
             const SupplierPricePerKg = parseFloat(record.SupplierPricePerKg) || 0;
             const SupplierTotal = parseFloat(record.SupplierTotal) || 0;
             const itemName = record.item_name || 'Unknown Item';
-            const SupplierPackCost = parseFloat(record.SupplierPackCost) || 0;
+            const SupplierPackCost = 0; // pack cost is no longer charged
 
             totalWeight += weight;
             totalsupplierSales += SupplierTotal;
@@ -285,7 +285,6 @@ const SupplierDetailsModal = ({ isOpen, onClose, supplierCode, billNo: initialBi
         </tbody>
     </table>
     <table style="width:100%;font-size:15px;border-collapse:collapse;">
-        <tr><td>${tr("මලු:")}</td><td style="text-align:right;font-weight:bold;">${totalPackDueCost.toFixed(2)}</td></tr>
         <tr><td>${tr("අගය:")}</td><td style="text-align:right;font-weight:bold;"><span style="display:inline-block; border-top:1px solid #000; border-bottom:3px double #000; padding:2px 4px; min-width:80px; text-align:right; font-size:1.5em;">${(finaltotal).toFixed(2)}</span></td></tr>
     </table>
     <div style="font-size:10px;">

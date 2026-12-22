@@ -7,8 +7,8 @@ const EditItem = () => {
     const [formData, setFormData] = useState({
         no: '',
         type: '',
-        pack_cost: '',
-        pack_due: '',
+        pack_cost: 0,
+        pack_due: 0,
         bag_real_price: '' // Added
     });
 
@@ -78,16 +78,6 @@ const EditItem = () => {
                 <div className="mb-3">
                     <label className="form-label">{tr("වර්ගය")}</label>
                     <input type="text" name="type" value={formData.type} onChange={handleChange} className="form-control" required />
-                </div>
-
-                <div className="mb-3">
-                    <label className="form-label">{tr("මල්ලක අගය")}</label>
-                    <input type="number" name="pack_cost" step="0.01" value={formData.pack_cost} onChange={handleChange} className="form-control" required />
-                </div>
-
-                <div className="mb-3">
-                    <label className="form-label">{tr("මල්ලක කුලිය")}</label>
-                    <input type="number" name="pack_due" step="0.01" value={formData.pack_due} onChange={handleChange} className="form-control" required />
                 </div>
 
                 {/* --- New Field: Bag Real Price --- */}

@@ -36,7 +36,7 @@ const WeightReportView = ({ reportData, onClose }) => {
         (acc, sale) => {
             const packs = Number(sale.packs) || 0;
             const weight = Number(sale.weight) || 0;
-            const pack_cost = Number(sale.pack_cost) || 0; // UPDATED
+            const pack_cost = 0; // pack cost is no longer charged
             const item_total = Number(sale.total) || 0;
 
             const pack_total_cost = packs * pack_cost;
@@ -85,10 +85,10 @@ const WeightReportView = ({ reportData, onClose }) => {
 
     // ================= EXCEL EXPORT =================
     const handleExcel = () => {
-        const data = [[tr("අයිතම"), tr("බර"), tr("මලු"), tr("මලු ගාස්තුව"), tr("එකතුව")]];
+        const data = [[tr("අයිතම"), tr("බර"), tr("මලු"), tr("එකතුව")]];
         sales.forEach(s => {
             const packs = Number(s.packs) || 0;
-            const pack_cost = Number(s.pack_cost) || 0; // UPDATED
+            const pack_cost = 0; // pack cost is no longer charged
             const total = Number(s.total) || 0;
             const pack_total_cost = packs * pack_cost;
             
@@ -96,7 +96,6 @@ const WeightReportView = ({ reportData, onClose }) => {
                 s.item_name, 
                 Number(s.weight), 
                 packs, 
-                pack_total_cost, 
                 (total + pack_total_cost)
             ]);
         });
@@ -136,7 +135,6 @@ const WeightReportView = ({ reportData, onClose }) => {
                                 <th>{tr("අයිතම")}</th>
                                 <th className="text-end">{tr("බර (Weight)")}</th>
                                 <th className="text-end">{tr("මලු (Packs)")}</th>
-                                <th className="text-end">{tr("මලු ගාස්තුව")}</th>
                                 <th className="text-end">{tr("එකතුව (Net)")}</th>
                             </tr>
                         </thead>
@@ -144,7 +142,7 @@ const WeightReportView = ({ reportData, onClose }) => {
                             {sales.map((s, i) => {
                                 const weight = Number(s.weight) || 0;
                                 const packs = Number(s.packs) || 0;
-                                const pack_cost = Number(s.pack_cost) || 0; // UPDATED
+                                const pack_cost = 0; // pack cost is no longer charged
                                 const total = Number(s.total) || 0;
                                 const pack_total_cost = packs * pack_cost;
                                 const net = total + pack_total_cost;
@@ -154,7 +152,6 @@ const WeightReportView = ({ reportData, onClose }) => {
                                         <td>{s.item_name}</td>
                                         <td className="text-end">{weight.toFixed(2)}</td>
                                         <td className="text-end">{packs}</td>
-                                        <td className="text-end">{pack_total_cost.toFixed(2)}</td>
                                         <td className="text-end">{net.toFixed(2)}</td>
                                     </tr>
                                 );
@@ -165,11 +162,10 @@ const WeightReportView = ({ reportData, onClose }) => {
                                 <td>{tr("මුළු එකතුව (Total)")}</td>
                                 <td className="text-end">{Number(totals.total_weight).toFixed(2)}</td>
                                 <td className="text-end">{totals.total_packs}</td>
-                                <td className="text-end">{Number(totals.total_pack_cost).toFixed(2)}</td>
                                 <td className="text-end">{Number(totals.total_net_total).toFixed(2)}</td>
                             </tr>
                             <tr className="table-dark text-white">
-                                <td colSpan="4" className="text-end">{tr("අවසන් මුළු එකතුව (Grand Total)")}</td>
+                                <td colSpan="3" className="text-end">{tr("අවසන් මුළු එකතුව (Grand Total)")}</td>
                                 <td className="text-end">
                                     {Number(totals.total_net_total).toFixed(2)}
                                 </td>

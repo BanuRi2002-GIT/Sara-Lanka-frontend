@@ -367,8 +367,9 @@ const SupplierReport = () => {
 
     // 🚀 NEW STATE: Print Format selector (Thermal or A4) - PERSISTED
     const [printFormat, setPrintFormat] = useState(() => {
-        const saved = localStorage.getItem('supplier_print_format');
-        return saved || 'thermal';
+        // A4 is the default; the new key makes every computer start on A4 once
+        const saved = localStorage.getItem('supplier_print_format_v2');
+        return saved || 'a4';
     });
 
     // Bulk Printing: merge matching bill lines on the printout - PERSISTED, on by default like sales entry
@@ -395,7 +396,7 @@ const SupplierReport = () => {
 
     // Save printFormat to localStorage whenever it changes
     useEffect(() => {
-        localStorage.setItem('supplier_print_format', printFormat);
+        localStorage.setItem('supplier_print_format_v2', printFormat);
     }, [printFormat]);
 
     const [printedSearchTerm, setPrintedSearchTerm] = useState('');
@@ -427,7 +428,7 @@ const SupplierReport = () => {
             setBillSize(savedBillSize);
         }
 
-        const savedPrintFormat = localStorage.getItem('supplier_print_format');
+        const savedPrintFormat = localStorage.getItem('supplier_print_format_v2');
         if (savedPrintFormat) {
             setPrintFormat(savedPrintFormat);
         }
@@ -440,7 +441,7 @@ const SupplierReport = () => {
 
     // Save printFormat to localStorage whenever it changes
     useEffect(() => {
-        localStorage.setItem('supplier_print_format', printFormat);
+        localStorage.setItem('supplier_print_format_v2', printFormat);
     }, [printFormat]);
     // State for Details Panel
     const [selectedSupplier, setSelectedSupplier] = useState(null);
@@ -1142,8 +1143,8 @@ const SupplierReport = () => {
             const packs = parseInt(record.packs) || 0;
             const SupplierTotal = parseFloat(record.SupplierTotal) || 0;
             const itemName = record.item_name || 'Unknown Item';
-            const rowCusGross = (parseFloat(record?.total) || 0) - (parseFloat(record?.CustomerPackLabour) || 0);
-            const packCost = parseFloat(record?.CustomerPackCost) || 0; // <-- NEW: Get pack cost
+            const rowCusGross = saleGross(record);
+            const packCost = 0; // pack cost is no longer charged
 
             totalWeight += weight;
             totalsupplierSales += SupplierTotal;
@@ -1356,7 +1357,6 @@ const SupplierReport = () => {
             <div class="totals-section">
                 <div class="total-row"><span>${tr("මුළු එකතුව:")}</span><span>${tr("රු.")} ${formatNumber(grandTotalSales)}</span></div>
                 <div class="total-row"><span>${tr("කොමිස් මුදල:")}</span><span>${tr("රු. -")}${formatNumber(totalCommissionAmount)}</span></div>
-                <div class="total-row"><span>${tr("මලු වියදම:")}</span><span>${tr("රු.")} ${formatNumber(grandTotalPackCost)}</span></div>
                 <div class="total-row"><span>${tr("අත්තිකාරම්:")}</span><span style="color: red !important;">${tr("රු. -")}${formatNumber(grandAdvanceAmount)}</span></div>
                 ${grandPaidAmount > 0 ? `<div class="total-row"><span>${tr("ගෙවූ මුදල:")}</span><span>${tr("රු. -")}${formatNumber(grandPaidAmount)}</span></div>` : ''}
                 <div class="net-total">
@@ -1709,10 +1709,6 @@ const SupplierReport = () => {
           <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("කොමිස් මුදල:")}</td>
           <td style="text-align:right;"><span style="font-size:${fontSizeTotal}; padding:5px 10px;">- ${totalCommissionAmount.toFixed(2)}</span></td>
         </tr>
-        <tr>
-          <td style="font-size:15px; white-space:nowrap; position:relative; left:-15px;">${tr("මලු වියදම:")}</td>
-          <td style="text-align:right;"><span style="font-size:${fontSizeTotal}; padding:5px 10px;">${totalCustomerPackCost.toFixed(2)}</span></td>
-        </tr>
         
         ${paidAmountValue > 0 ? `
         <tr style="font-size:18px;">
@@ -1790,7 +1786,7 @@ const SupplierReport = () => {
                     @media print {
                         @page {
                             margin: 0;
-                            ${isA4 ? '' : 'size: 80mm auto;'}
+                            ${isA4 ? 'size: A4 portrait;' : 'size: 80mm auto;'}
                         }
                         body {
                             margin: 0 !important;
@@ -2188,10 +2184,9 @@ const SupplierReport = () => {
                             <td style={tdStyle}>{record.weight}</td>
                             <td style={tdStyle}>{record.price_per_kg}</td>
                             <td style={tdStyle}>{record.SupplierPricePerKg}</td>
-                            <td style={tdStyle}>{formatDecimal((record?.total || 0) - (record?.CustomerPackLabour || 0))}</td>
+                            <td style={tdStyle}>{formatDecimal(saleGross(record))}</td>
                             <td style={tdStyle}>{record.SupplierTotal}</td>
                             <td style={tdStyle}>{formatDecimal(saleCommission(record))}</td>
-                            <td style={tdStyle}>{record.CustomerPackCost}</td>
                         </tr>
                     );
                 })}
@@ -2205,7 +2200,6 @@ const SupplierReport = () => {
                         <td style={tdStyle}>{totalCusGross.toFixed(2)}</td>
                         <td style={tdStyle}>{totalsupplierSales.toFixed(2)}</td>
                         <td style={tdStyle}>{totalCommissionAmount.toFixed(2)}</td>
-                        <td style={tdStyle}>{totalCustomerPackCost.toFixed(2)}</td>
                     </tr>
                 )}
                 {selectedTransactionIds.length > 0 && (
@@ -2321,7 +2315,6 @@ const SupplierReport = () => {
                                 <th style={thStyle}>{tr("ගනුදෙ එක")}</th>
                                 <th style={thStyle}>{tr("සැපයුම් එක")}</th>
                                 <th style={thStyle}>{tr("කොමි")}</th>
-                                <th style={thStyle}>{tr("මලු විය")}</th>
                             </tr>
                         </thead>
                         {selectedSupplier && supplierDetails.length > 0 ? renderDataRows() : <tbody><tr><td colSpan="12" style={{ textAlign: 'center', color: '#6c757d', fontStyle: 'italic', padding: '50px 0' }}>Select a bill to view details</td></tr></tbody>}
@@ -2410,10 +2403,7 @@ const SupplierReport = () => {
                             {tr("තෝරාගත් බිල් එකතුව (Selected Bill Total)")}
                         </span>
                         <span style={{ color: '#28a745', fontWeight: 'bold', fontSize: '1.5rem' }}>
-                            Rs. {(totalsupplierSales + totalCustomerPackCost).toFixed(2)}
-                            <span style={{ color: '#9ca3af', fontSize: '0.9rem', marginLeft: '8px' }}>
-                                {tr("(මලු:")} {totalCustomerPackCost.toFixed(2)})
-                            </span>
+                            Rs. {totalsupplierSales.toFixed(2)}
                         </span>
                     </div>
                 )}

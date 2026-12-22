@@ -370,17 +370,12 @@ const SalesSummaryFooter = ({ sales, formatDecimal }) => {
         return sales.reduce((acc, s) => {
             const weight = parseFloat(s.weight) || 0;
             const price = parseFloat(s.price_per_kg) || 0;
-            const packs = parseFloat(s.packs) || 0;
-            const packCost = parseFloat(s.CustomerPackCost) || 0;
-            const packLabour = parseFloat(s.CustomerPackLabour) || 0;
             acc.billTotal += (weight * price);
-            acc.totalBagPrice += (packs * packCost);
-            acc.totalLabour += (packs * packLabour);
             return acc;
-        }, { billTotal: 0, totalBagPrice: 0, totalLabour: 0 });
+        }, { billTotal: 0 });
     }, [sales]);
 
-    const finalPayable = totals.billTotal + totals.totalBagPrice;
+    const finalPayable = totals.billTotal;
 
     return (
         <div className="sales-totals-bar flex flex-row flex-nowrap items-center justify-between w-full p-2 mt-2 rounded-xl border-2 border-blue-500 bg-gray-900 text-white font-bold shadow-lg overflow-hidden">
@@ -391,15 +386,7 @@ const SalesSummaryFooter = ({ sales, formatDecimal }) => {
                 </span>
 
             </div>
-            <div className="flex items-center gap-2 px-3 border-r border-gray-700 flex-1 justify-center" style={{ marginLeft: '20px', transform: 'translateY(-24px)' }}>
-                <span className="text-gray-400 uppercase text-[10px] whitespace-nowrap" style={{ marginLeft: '140px' }}>{tr("බෑග් මිල:")}</span>
-                <span className="text-white text-sm whitespace-nowrap" style={{ marginLeft: '6px' }}>{formatDecimal(totals.totalBagPrice)}</span>
-            </div>
-            <div className="flex flex-row items-center whitespace-nowrap px-4 border-r border-gray-700 h-full ml-auto" style={{ transform: 'translateY(-48px)' }}>
-                <span className="text-gray-400 uppercase text-[10px] mr-2" style={{ marginLeft: '310px' }}>{tr("කාම්කරු:")}</span>
-                <span className="font-bold text-sm" style={{ marginLeft: '6px' }}>0</span>
-            </div>
-            <div className="flex flex-row items-center whitespace-nowrap px-4 border-r border-gray-700 h-full ml-auto" style={{ transform: 'translateY(-72px)' }}>
+            <div className="flex flex-row items-center whitespace-nowrap px-4 border-r border-gray-700 h-full ml-auto" style={{ transform: 'translateY(-24px)' }}>
                 <span className="text-gray-400 uppercase text-[10px] mr-2" style={{ marginLeft: '480px' }}>{tr("ගෙවිය:")}</span>
                 <span className="font-bold text-sm text-yellow-400" style={{ marginLeft: '6px' }}>{formatDecimal(finalPayable)}</span>
             </div>
@@ -1316,8 +1303,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 const weight = parseFloat(s.weight) || 0;
                 const price = parseFloat(s.price_per_kg) || 0;
                 const packs = parseFloat(s.packs) || 0;
-                const pCost = parseFloat(s.CustomerPackCost) || 0;
-                const pLabour = parseFloat(s.CustomerPackLabour) || 0;
+                const pCost = 0; // pack cost is no longer charged
+                const pLabour = 0; // කුලිය is no longer charged
                 acc.billTotal += (weight * price);
                 acc.totalBagPrice += (packs * pCost);
                 acc.totalLabour += (packs * pLabour);
@@ -1556,8 +1543,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     };
 
     const salesTotal = displayedSales.reduce((sum, s) => sum + ((parseFloat(s.weight) || 0) * (parseFloat(s.price_per_kg) || 0)), 0);
-    const packCostTotal = displayedSales.reduce((sum, s) => sum + ((parseFloat(s.CustomerPackCost) || 0) * (parseFloat(s.packs) || 0)), 0);
-    const totalSalesValue = salesTotal + packCostTotal;
+    const totalSalesValue = salesTotal; // pack cost is no longer charged
 
     const handleInputChange = (field, value) => {
         if (field === 'price_per_kg') {
@@ -1617,8 +1603,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     const handleItemSelect = (selectedOption) => {
         if (selectedOption) {
             const { item } = selectedOption;
-            const fetchedPackDue = parseFloat(item?.pack_due) || 0;
-            const fetchedPackCost = parseFloat(item?.pack_cost) || 0;
+            const fetchedPackDue = 0; // කුලිය is no longer charged
+            const fetchedPackCost = 0; // pack cost is no longer charged
 
             // Grab instant values from input references to bypass React state sync lags
             const liveWeightVal = refs.weight.current ? refs.weight.current.value : formData.weight;
@@ -1873,8 +1859,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 const weight = parseFloat(s.weight) || 0;
                 const price = parseFloat(s.price_per_kg) || 0;
                 const packs = parseFloat(s.packs) || 0;
-                const pCost = parseFloat(s.CustomerPackCost) || 0;
-                const pLabour = parseFloat(s.CustomerPackLabour) || 0;
+                const pCost = 0; // pack cost is no longer charged
+                const pLabour = 0; // කුලිය is no longer charged
                 acc.billTotal += (weight * price);
                 acc.totalBagPrice += (packs * pCost);
                 acc.totalLabour += (packs * pLabour);
@@ -2015,8 +2001,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             const row = {
                 id: tempId,
                 ...optimisticFields,
-                CustomerPackCost: parseFloat(selectedItem?.pack_cost) || 0,
-                CustomerPackLabour: parseFloat(selectedItem?.pack_due) || 0,
+                CustomerPackCost: 0,
+                CustomerPackLabour: 0,
                 given_amount: payload.given_amount,
                 ...(billPrintedStatus && { bill_printed: billPrintedStatus }),
                 ...(billNoToUse && { bill_no: billNoToUse }),
@@ -2109,7 +2095,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 const weight = parseFloat(s.weight) || 0;
                 const price = parseFloat(s.price_per_kg) || 0;
                 const packs = parseFloat(s.packs) || 0;
-                const pCost = parseFloat(s.CustomerPackCost) || 0;
+                const pCost = 0; // pack cost is no longer charged
 
                 acc.billTotal += (weight * price);
                 acc.totalBagPrice += (packs * pCost);
@@ -2351,8 +2337,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             const weight = parseFloat(s.weight) || 0;
             const price = parseFloat(s.price_per_kg) || 0;
             const packs = parseInt(s.packs) || 0;
-            const packCost = parseFloat(s.CustomerPackCost) || 0;
-            return sum + (weight * price) + (packs * packCost);
+            return sum + (weight * price);
         }, 0);
 
         // FIXED: Use the printMode prop to determine which template to use
@@ -2901,7 +2886,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                                             <td className="px-2 py-2 border">{formatDecimal(s.weight)}</td>
                                                             <td className="px-2 py-2 border">{formatDecimal(s.price_per_kg)}</td>
                                                             <td className="px-2 py-2 border">
-                                                                {formatDecimal((parseFloat(s.weight) || 0) * (parseFloat(s.price_per_kg) || 0) + (parseFloat(s.packs) || 0) * (parseFloat(s.pack_due) || 0))}
+                                                                {formatDecimal((parseFloat(s.weight) || 0) * (parseFloat(s.price_per_kg) || 0))}
                                                             </td>
                                                             <td className="px-2 py-2 border">{s.packs}</td>
                                                             <td className="px-2 py-2 border text-center">
@@ -2925,7 +2910,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                         <div className="flex items-center justify-between mb-4" style={{ marginTop: "35px" }}>
                                             {displayedSales.length > 0 && (
                                                 <div className="text-2xl font-bold" style={{ color: 'red' }}>
-                                                    {tr("(විකුණුම්: Rs.")} {formatDecimal(salesTotal)} {tr("+ මල්ලක අගය: Rs.")} {formatDecimal(packCostTotal)} )
+                                                    {tr("(විකුණුම්: Rs.")} {formatDecimal(salesTotal)} )
                                                 </div>
                                             )}
                                         </div>

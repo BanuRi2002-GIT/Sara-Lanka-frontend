@@ -504,7 +504,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
             const packs = parseInt(record.packs) || 0;
             const SupplierTotal = parseFloat(record.SupplierTotal) || 0;
             const itemName = record.item_name || 'Unknown Item';
-            const rowCusGross = (parseFloat(record?.total) || 0) - (parseFloat(record?.CustomerPackLabour) || 0);
+            const rowCusGross = saleGross(record);
 
             totalWeight += weight;
             totalsupplierSales += SupplierTotal;
@@ -1167,7 +1167,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
                         <td style={tdStyle}>{record.weight}</td>
                         <td style={tdStyle}>{record.price_per_kg}</td>
                         <td style={tdStyle}>{record.SupplierPricePerKg}</td>
-                        <td style={tdStyle}>{formatDecimal((record?.total || 0) - (record?.CustomerPackLabour || 0))}</td>
+                        <td style={tdStyle}>{formatDecimal(saleGross(record))}</td>
                         <td style={tdStyle}>{record.SupplierTotal}</td>
                         <td style={tdStyle}>{formatDecimal(saleCommission(record))}</td>
                     </tr>

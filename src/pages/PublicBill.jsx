@@ -54,7 +54,7 @@ const ThermalBillHTML = ({ salesData, billNo, customerName, mobile, globalLoanAm
         const weight = s.weight;
         const price = s.price_per_kg;
         const packs = s.packs;
-        const packCost = s.CustomerPackCost;
+        const packCost = 0; // pack cost is no longer charged
 
         if (!consolidatedSummary[itemName]) consolidatedSummary[itemName] = { totalWeight: 0, totalPacks: 0 };
         consolidatedSummary[itemName].totalWeight += weight;

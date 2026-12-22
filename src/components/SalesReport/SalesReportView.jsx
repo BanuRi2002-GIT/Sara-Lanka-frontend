@@ -53,7 +53,7 @@ const SalesReportView = ({ reportData, onClose }) => {
         
         salesData.forEach((sale) => {
             const billNo = sale.bill_no;
-            const packCost = Number(sale.CustomerPackCost) || 0;
+            const packCost = 0; // pack cost is no longer charged
             
             if (!billPackMap.has(billNo)) {
                 billPackMap.set(billNo, {

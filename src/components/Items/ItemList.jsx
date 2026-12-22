@@ -180,23 +180,19 @@ const ItemList = () => {
                                 <tr style={{ backgroundColor: '#e6f0ff', color: '#003366', textAlign: 'center' }}>
                                     <th>{tr("අංකය")}</th>
                                     <th>{tr("වර්ගය")}</th>
-                                    <th>{tr("මල්ලක අගය")}</th>
-                                    <th>{tr("මල්ලක කුලිය")}</th>
                                     <th>{tr("මෙහෙයුම්")}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {items.length === 0 ? (
                                     <tr>
-                                        <td colSpan="5" className="text-center text-muted">{tr("භාණ්ඩ නොමැත")}</td>
+                                        <td colSpan="3" className="text-center text-muted">{tr("භාණ්ඩ නොමැත")}</td>
                                     </tr>
                                 ) : (
                                     items.map((item) => (
                                         <tr key={item.id} style={{ textAlign: 'center' }}>
                                             <td className="fw-bold">{item.no}</td>
                                             <td>{item.type}</td>
-                                            <td>Rs. {Number(item.pack_cost).toFixed(2)}</td>
-                                            <td>Rs. {Number(item.pack_due).toFixed(2)}</td>
                                             <td>
                                                 <Link to={`/items/edit/${item.id}`} className="btn btn-primary btn-sm me-1">
                                                     {tr("යාවත්කාලීන")}
