@@ -1205,10 +1205,11 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // the response is older than what is on screen, so it is dropped; the next poll catches up.
     const refreshInFlightRef = useRef(false);
     const printJobOpenRef = useRef(false);
+    const printingNowRef = useRef(false); // F1 print running (no preview window)
     printJobOpenRef.current = !!printJob;
     // True when the server's list is now on screen (or was already); false when skipped or failed
     const fetchSalesOnly = async () => {
-        if (refreshInFlightRef.current || document.hidden || printJobOpenRef.current) return false;
+        if (refreshInFlightRef.current || document.hidden || printJobOpenRef.current || printingNowRef.current) return false;
         if (saleQueue.isBusy || holdRequestRef.current || pendingSaveRequestsRef.current.length > 0) return false;
 
         refreshInFlightRef.current = true;
@@ -1245,7 +1246,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         let checking = false;
         let supported = true;
         const check = async () => {
-            if (!supported || checking || document.hidden || printJobOpenRef.current) return;
+            if (!supported || checking || document.hidden || printJobOpenRef.current || printingNowRef.current) return;
             checking = true;
             try {
                 const { data } = await api.get(`${routes.sales}/version`);
@@ -2361,9 +2362,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
         // Open the app's own print window. The bill number is given when Print is pressed;
         // a reprint already has its number.
-        const previewBillNo = salesData.find(s => s.bill_no)?.bill_no || "—";
-        setPrintJob({
-            previewHtml: buildReceipt(previewBillNo),
+        // F1 goes straight to printing: no preview window in between (F2 still shows a preview)
+        executePrintJob({
             buildReceipt,
             customerCode,
             customerName,
@@ -2374,7 +2374,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             busy: false,
             error: '',
         });
-        // The print window has everything it needs: the entry fields are cleared right away
+        // The bill is in the print job: the entry fields are cleared right away
         // (isManualClear keeps the bill's customer code from being filled back in behind it)
         handleClearForm();
         updateState({ isManualClear: true });
@@ -2388,9 +2388,10 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     };
 
     // Print in the print window: mark printed (bill number + SMS), then print
-    const executePrintJob = async () => {
-        const job = printJob;
-        if (!job || job.busy) return;
+    const executePrintJob = async (jobArg) => {
+        const job = jobArg || printJob;
+        if (!job || job.busy || printingNowRef.current) return;
+        printingNowRef.current = true;
 
         setPrintJob(prev => (prev ? { ...prev, busy: true, error: '' } : prev));
         updateState({ isPrinting: true });
@@ -2468,7 +2469,10 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         } catch (error) {
             console.error("Printing error:", error);
             setPrintJob(prev => (prev ? { ...prev, busy: false, error: tr("මුද්‍රණය කිරීමේදී දෝෂයක් ඇති විය. / Printing failed, please try again.") } : prev));
-            updateState({ isPrinting: false });
+            updateState({ isPrinting: false, isManualClear: false }); // the bill comes back on screen
+            alert(tr("මුද්‍රණය කිරීමේදී දෝෂයක් ඇති විය. / Printing failed, please try again."));
+        } finally {
+            printingNowRef.current = false;
         }
     };
     // Dropdown options: rebuilt when their list or search text changes, not on every keystroke

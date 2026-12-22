@@ -22,7 +22,7 @@ const Highlight = ({ text, query }) => {
  */
 const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style }, inputRef) => {
     const [query, setQuery] = useState(null); // null = not typing, show the chosen supplier
-    const [isOpen, setIsOpen] = useState(false); // the table opens as soon as the box gets the cursor
+    const [isOpen, setIsOpen] = useState(false); // the table is open only while a letter is typed
     const [active, setActive] = useState(-1); // highlighted row; -1 = none
     const listRef = useRef(null);
 
@@ -55,6 +55,8 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
 
     // Enter / leaving the box: take the highlighted row, or keep the current supplier if nothing was typed or picked.
     const commit = () => {
+        // Typed and then emptied: the supplier is cleared
+        if (query !== null && !up(query)) { onChange(""); close(); return; }
         if (!isOpen) return;
         if (query === null) { if (matches[active]) choose(matches[active]); else close(); return; }
         if (!up(query)) { onChange(""); close(); return; }
@@ -92,9 +94,14 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                 autoComplete="off"
                 value={query ?? displayText}
                 placeholder={tr("සැපයුම්කරු")}
-                onFocus={(e) => { e.target.select(); open(); }}
-                onClick={() => { if (!isOpen) open(); }}
-                onChange={(e) => { setQuery(e.target.value.toUpperCase()); setIsOpen(true); setActive(0); }} // always capitals
+                onFocus={(e) => e.target.select()}
+                // The table opens only once a letter is typed (always capitals); an empty box closes it
+                onChange={(e) => {
+                    const typed = e.target.value.toUpperCase();
+                    setQuery(typed);
+                    setIsOpen(typed.trim() !== '');
+                    setActive(0);
+                }}
                 onKeyDown={handleKeyDown}
                 onBlur={commit}
                 className="px-2 py-1 font-bold text-xs border rounded bg-white text-black placeholder-gray-500 w-full"
