@@ -2,6 +2,10 @@
 // (after trimming and collapsing whitespace).
 const EN = {
     // ---- මිල එකතුව (price summary) ----
+    "ගෙණුම්කරු කේතය තෝරන්න / ටයිප් කරන්න": "Select / type a customer code",
+    "නව ගෙණුම්කරු ලෙස එක් කරන්න": "Add as a new customer",
+    "නව ගෙණුම්කරු": "New customer",
+    "විස්තරය ඇතුළත් කරන්න": "Enter the description",
     "ආදායම/වියදම": "Income/Expenses",
     "අලුත් ණය එකතුව": "New Loan",
     "පෙර ණය ලැබීම": "Loan Settlement",

@@ -47,8 +47,10 @@ const smsPhone = (phone) => {
 
 const emptyForm = (mode) => ({
     customerText: '',
-    customerId: null,
-    description: tr(mode.description),
+    customerId: null,   // an existing customer
+    newCode: '',        // or a new customer code typed in (saved as a new customer)
+    // loans start with their usual text; expenses / salaries / income start empty for the user's own details
+    description: mode.loan ? tr(mode.description) : '',
     amount: '',
     dueDate: plusDays(30),
     phone: '',
@@ -101,19 +103,29 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     );
     const savedPhone = smsPhone(selectedCustomer?.telephone_no);
 
-    // Customer list: short name starting with the typed text first, then names containing it
-    const matches = useMemo(() => {
+    // Customer dropdown: every customer code (A-Z) when nothing is typed; otherwise codes starting
+    // with the typed text first, then codes / names containing it. A code that is not in the list
+    // can be added as a new customer ("➕ නව ගෙණුම්කරු").
+    const options = useMemo(() => {
         const t = form.customerText.trim().toUpperCase();
-        if (!t) return [];
+        const byCode = (a, b) => String(a.short_name || '').localeCompare(String(b.short_name || ''));
+        if (!t) return [...customers].sort(byCode).slice(0, 300).map(c => ({ c }));
         const starts = [], contains = [];
+        let exact = false;
         customers.forEach(c => {
             const code = String(c.short_name || '').toUpperCase();
             const name = String(c.name || '').toUpperCase();
+            if (code === t) exact = true;
             if (code.startsWith(t)) starts.push(c);
             else if (code.includes(t) || name.includes(t)) contains.push(c);
         });
-        return [...starts, ...contains].slice(0, 30);
+        starts.sort(byCode);
+        const list = [...starts, ...contains].slice(0, 100).map(c => ({ c }));
+        if (exact) return list;
+        // new code: first when nothing starts with it, otherwise last
+        return starts.length ? [...list, { newCode: t }] : [{ newCode: t }, ...list];
     }, [customers, form.customerText]);
+    const chosen = !!(form.customerId || form.newCode);
 
     const fetchBalance = useCallback((id) => {
         if (!id) { setBalance(null); return; }
@@ -124,12 +136,38 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
             .finally(() => setBalanceLoading(false));
     }, []);
 
+    const fetchBalanceByName = useCallback((code) => {
+        setBalanceLoading(true);
+        api.get(`/customers-loans-total-by-name?name=${encodeURIComponent(code)}`)
+            .then(({ data }) => setBalance(parseFloat(data?.total_amount) || 0))
+            .catch(() => setBalance(null))
+            .finally(() => setBalanceLoading(false));
+    }, []);
+
+    const afterPick = () => setTimeout(() => (mode.key === 'new_loan' ? dueRef.current : descRef.current)?.focus(), 0);
+
     const pickCustomer = (c) => {
-        setForm(f => ({ ...f, customerId: c.id, customerText: String(c.short_name || '').toUpperCase(), phone: '' }));
+        setForm(f => ({ ...f, customerId: c.id, newCode: '', customerText: String(c.short_name || '').toUpperCase(), phone: '' }));
         setListOpen(false);
         fetchBalance(c.id);
-        setTimeout(() => (mode.key === 'new_loan' ? dueRef.current : descRef.current)?.focus(), 0);
+        afterPick();
     };
+
+    const pickNewCode = (code) => {
+        setForm(f => ({ ...f, customerId: null, newCode: code, customerText: code }));
+        setListOpen(false);
+        fetchBalanceByName(code);
+        afterPick();
+    };
+
+    const pickOption = (o) => (o.newCode ? pickNewCode(o.newCode) : pickCustomer(o.c));
+
+    // A new code becomes a real customer when it is saved: switch to that customer once the list has it
+    useEffect(() => {
+        if (!form.newCode) return;
+        const c = customers.find(x => String(x.short_name || '').toUpperCase() === form.newCode);
+        if (c) setForm(f => (f.newCode === form.newCode ? { ...f, customerId: c.id, newCode: '' } : f));
+    }, [customers, form.newCode]);
 
     const switchMode = (m) => {
         setModeKey(m.key);
@@ -137,7 +175,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
         setForm(f => ({
             ...emptyForm(m),
             // keep the chosen customer when moving between the two loan buttons
-            ...(m.loan && mode.loan ? { customerId: f.customerId, customerText: f.customerText, phone: f.phone } : {}),
+            ...(m.loan && mode.loan ? { customerId: f.customerId, newCode: f.newCode, customerText: f.customerText, phone: f.phone } : {}),
         }));
         if (!(m.loan && mode.loan)) setBalance(null);
         setTimeout(() => (m.loan ? customerRef.current : descRef.current)?.focus(), 0);
@@ -146,7 +184,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     const handleSave = async () => {
         if (saving) return;
         const amount = parseFloat(form.amount);
-        if (mode.loan && !form.customerId) {
+        if (mode.loan && !chosen) {
             setMessage({ ok: false, text: tr('ණය කරු තෝරන්න') });
             customerRef.current?.focus();
             return;
@@ -164,7 +202,8 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
         };
         if (mode.category) payload.category = mode.category;
         if (mode.loan) {
-            payload.customer_id = form.customerId;
+            if (form.customerId) payload.customer_id = form.customerId;
+            else { payload.customer_short_name = form.newCode; payload.create_customer = true; }
             payload.send_sms = true;
             if (!savedPhone && smsPhone(form.phone)) payload.telephone_no = smsPhone(form.phone);
             if (mode.key === 'new_loan' && form.dueDate) payload.due_date = form.dueDate;
@@ -181,9 +220,10 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
             }
             setMessage({ ok: true, text });
             const keepId = form.customerId;
-            setForm(f => ({ ...emptyForm(mode), ...(mode.loan ? { customerId: f.customerId, customerText: f.customerText } : {}) }));
-            if (mode.loan) fetchBalance(keepId);
-            if (payload.telephone_no) loadCustomers();
+            const keepCode = form.newCode;
+            setForm(f => ({ ...emptyForm(mode), ...(mode.loan ? { customerId: f.customerId, newCode: f.newCode, customerText: f.customerText } : {}) }));
+            if (mode.loan) (keepId ? fetchBalance(keepId) : fetchBalanceByName(keepCode));
+            if (payload.telephone_no || payload.create_customer) loadCustomers();
             loadEntries();
             setTimeout(() => (mode.loan ? customerRef.current : descRef.current)?.focus(), 0);
         } catch (err) {
@@ -201,6 +241,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
             await api.delete(`/customers-loans/${id}`);
             loadEntries();
             if (mode.loan && form.customerId) fetchBalance(form.customerId);
+            else if (mode.loan && form.newCode) fetchBalanceByName(form.newCode);
         } catch {
             alert('Failed to delete record.');
         }
@@ -211,12 +252,16 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
         if (e.key === 'Enter') { e.preventDefault(); nextRef.current?.focus(); }
     };
     const onCustomerKey = (e) => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); setListOpen(true); setActive(a => Math.min(a + 1, matches.length - 1)); }
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!listOpen) { setListOpen(true); setActive(0); } else setActive(a => Math.min(a + 1, options.length - 1));
+        }
         else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(a - 1, 0)); }
         else if (e.key === 'Enter') {
             e.preventDefault();
-            if (listOpen && matches[active]) pickCustomer(matches[active]);
-            else if (form.customerId) (mode.key === 'new_loan' ? dueRef : descRef).current?.focus();
+            if (listOpen && options[active] && form.customerText.trim()) pickOption(options[active]);
+            else if (listOpen && options[active] && !chosen) pickOption(options[active]);
+            else if (chosen) (mode.key === 'new_loan' ? dueRef : descRef).current?.focus();
         } else if (e.key === 'Escape' && listOpen) { e.stopPropagation(); setListOpen(false); }
     };
 
@@ -272,34 +317,45 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                                         placeholder={tr('ගෙණුම්කරු කේතය')}
                                         onChange={(e) => {
                                             const v = e.target.value.toUpperCase();
-                                            setForm(f => ({ ...f, customerText: v, customerId: null }));
+                                            setForm(f => ({ ...f, customerText: v, customerId: null, newCode: '' }));
                                             setBalance(null);
-                                            setListOpen(v.trim() !== '');
+                                            setListOpen(true);
                                             setActive(0);
                                         }}
+                                        onFocus={(e) => { e.target.select(); setListOpen(true); setActive(0); }}
+                                        onClick={() => setListOpen(true)}
                                         onKeyDown={onCustomerKey}
                                         onBlur={() => setTimeout(() => setListOpen(false), 150)}
                                         autoComplete="off"
                                     />
-                                    {listOpen && matches.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="iem-caret"
+                                        tabIndex={-1}
+                                        onMouseDown={(e) => { e.preventDefault(); setListOpen(o => !o); customerRef.current?.focus(); }}
+                                    >▼</button>
+                                    {listOpen && options.length > 0 && (
                                         <div className="iem-list">
-                                            {matches.map((c, i) => (
+                                            {options.map((o, i) => (
                                                 <div
-                                                    key={c.id}
-                                                    className={`iem-opt ${i === active ? 'on' : ''}`}
-                                                    onMouseDown={(e) => { e.preventDefault(); pickCustomer(c); }}
+                                                    key={o.newCode ? `new-${o.newCode}` : o.c.id}
+                                                    ref={i === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                                                    className={`iem-opt ${i === active ? 'on' : ''} ${o.newCode ? 'new' : ''}`}
+                                                    onMouseDown={(e) => { e.preventDefault(); pickOption(o); }}
                                                 >
-                                                    <b>{String(c.short_name || '').toUpperCase()}</b>
-                                                    <span>{c.name}</span>
+                                                    {o.newCode
+                                                        ? <><b>➕ {o.newCode}</b><span>{tr('නව ගෙණුම්කරු ලෙස එක් කරන්න')}</span></>
+                                                        : <><b>{String(o.c.short_name || '').toUpperCase()}</b><span>{o.c.name}</span></>}
                                                 </div>
                                             ))}
                                         </div>
                                     )}
                                 </div>
+                                {form.newCode && <span className="iem-newtag">➕ {tr('නව ගෙණුම්කරු')}</span>}
                             </div>
                         )}
 
-                        {mode.loan && form.customerId && (
+                        {mode.loan && chosen && (
                             <div className={`iem-balance ${owes ? 'owes' : credit ? 'credit' : 'clear'}`}>
                                 {balanceLoading ? tr('ණය ශේෂය ලබා ගනිමින්...') : balance === null ? '' : owes
                                     ? <>{tr('දැනට ණය ශේෂය')}: <b>Rs. {money(-balance)}</b></>
@@ -327,6 +383,8 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                             <label>{tr('විස්තරය')} :</label>
                             <input
                                 ref={descRef}
+                                className="iem-desc"
+                                placeholder={mode.loan ? '' : `${tr('විස්තරය ඇතුළත් කරන්න')} (${tr(mode.label)})`}
                                 value={form.description}
                                 onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
                                 onFocus={(e) => e.target.select()}
@@ -347,7 +405,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                                 onKeyDown={(e) => {
                                     if (e.key !== 'Enter') return;
                                     e.preventDefault();
-                                    if (mode.loan && form.customerId && !savedPhone && !form.phone) phoneRef.current?.focus();
+                                    if (mode.loan && chosen && !savedPhone && !form.phone) phoneRef.current?.focus();
                                     else handleSave();
                                 }}
                             />
@@ -356,7 +414,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                             </button>
                         </div>
 
-                        {mode.loan && form.customerId && (
+                        {mode.loan && chosen && (
                             <div className="iem-sms">
                                 {savedPhone
                                     ? <>📱 {tr('SMS යැවේ')} → {savedPhone}</>
@@ -444,8 +502,14 @@ const IEM_CSS = `
 .iem-row label { width: 170px; font-weight: 700; font-size: 1.05rem; flex-shrink: 0; }
 .iem-row input, .iem-sms input { flex: 1; max-width: 560px; padding: 8px 10px; border-radius: 6px; border: 1px solid #94a3b8; background: #a6caf0; color: #0b1a33; font-weight: 700; font-size: 1.05rem; }
 .iem-row input.iem-short, .iem-sms input.iem-short { flex: 0 0 220px; }
-.iem-picker { position: relative; flex: 0 0 260px; }
-.iem-picker input { width: 100%; max-width: none; }
+.iem-picker { position: relative; flex: 0 0 300px; }
+.iem-picker input { width: 100%; max-width: none; padding-right: 36px; }
+.iem-caret { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; color: #0b1a33; font-size: .9rem; cursor: pointer; padding: 4px 8px; }
+.iem-opt.new { background: #ecfdf5; color: #065f46; }
+.iem-opt.new.on, .iem-opt.new:hover { background: #a7f3d0; }
+.iem-newtag { background: #065f46; color: #d1fae5; padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: .9rem; }
+.iem-row input.iem-desc { max-width: 760px; }
+.iem-row input.iem-desc::placeholder { color: #334155; font-weight: 600; }
 .iem-list { position: absolute; top: 100%; left: 0; right: -120px; max-height: 260px; overflow-y: auto; background: #fff; color: #000; border-radius: 6px; box-shadow: 0 10px 24px rgba(0,0,0,.4); z-index: 10; }
 .iem-opt { display: flex; gap: 12px; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid #e5e7eb; }
 .iem-opt b { min-width: 70px; }
