@@ -364,15 +364,9 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
 
                         {mode.loan && chosen && (
                             <div className={`iem-balance ${owes ? 'owes' : credit ? 'credit' : 'clear'}`}>
-                                {balanceLoading ? tr('ණය ශේෂය ලබා ගනිමින්...') : balance === null ? '' : owes
-                                    ? <>{tr('දැනට ණය ශේෂය')}: <b>Rs. {money(-balance)}</b></>
-                                    : credit
-                                        ? <>{tr('ගෙණුම්කරුට හිමි මුදල')}: <b>Rs. {money(balance)}</b></>
-                                        : <>{tr('ණය ශේෂයක් නැත')}</>}
-                                {!balanceLoading && balance !== null && loanParts && (loanParts.taken > 0 || loanParts.paid > 0) && (
-                                    <div className="iem-calc">
-                                        {tr('ගත් ණය')} Rs. {money(loanParts.taken)} − {tr('ගෙවූ මුදල')} Rs. {money(loanParts.paid)} = {tr('ශේෂය')} Rs. {money(loanParts.taken - loanParts.paid)}
-                                    </div>
+                                {balanceLoading ? tr('ණය ශේෂය ලබා ගනිමින්...') : balance === null ? '' : (
+                                    // loan balance = loans taken − paid back (negative total_amount = owes)
+                                    <>{tr('ණය ශේෂය')}: <b>Rs. {money(-balance)}</b></>
                                 )}
                             </div>
                         )}

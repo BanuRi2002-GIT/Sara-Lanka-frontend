@@ -7,6 +7,7 @@ const EN = {
     "නව ගෙණුම්කරු": "New customer",
     "විස්තරය ඇතුළත් කරන්න": "Enter the description",
     "ගත් ණය": "Loans taken",
+    "ණය ශේෂය": "Loan balance",
     "ආදායම/වියදම": "Income/Expenses",
     "අලුත් ණය එකතුව": "New Loan",
     "පෙර ණය ලැබීම": "Loan Settlement",
