@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../api';
 import { tr } from '../../i18n';
+import LoanReportModal from './LoanReportModal';
 
 const MODES = [
     { key: 'new_loan', label: 'අලුත් ණය එකතුව', loan_type: 'today', description: 'ණයට ගැනීම', loan: true },
@@ -69,6 +70,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     const [active, setActive] = useState(0);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState(null); // { ok, text }
+    const [showLoanReport, setShowLoanReport] = useState(false);
     const customerRef = useRef(null);
     const descRef = useRef(null);
     const amountRef = useRef(null);
@@ -289,14 +291,17 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     return (
         <div
             className="iem-overlay"
-            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape' && !showLoanReport) onClose(); }}
             onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
             <style>{IEM_CSS}</style>
             <div className="iem-card" role="dialog" aria-label={tr('ආදායම/වියදම')}>
                 <div className="iem-head">
                     <h3>{tr('ආදායම/වියදම')}</h3>
-                    <button type="button" className="iem-x" onClick={onClose} title="Esc">✕</button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <button type="button" className="iem-report" onClick={() => setShowLoanReport(true)}>📄 {tr('ණය වාර්තාව')}</button>
+                        <button type="button" className="iem-x" onClick={onClose} title="Esc">✕</button>
+                    </div>
                 </div>
 
                 <div className="iem-modes">
@@ -486,6 +491,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                     </div>
                 </div>
             </div>
+            {showLoanReport && <LoanReportModal onClose={() => setShowLoanReport(false)} />}
         </div>
     );
 };
@@ -495,6 +501,7 @@ const IEM_CSS = `
 .iem-card { width: min(1150px, 100%); background: #10151f; color: #fff; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; }
 .iem-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; background: #1b2433; border-bottom: 1px solid #2c3a52; }
 .iem-head h3 { margin: 0; font-size: 1.35rem; font-weight: 700; }
+.iem-report { padding: 7px 14px; border-radius: 8px; border: 0; background: #f59e0b; color: #111; font-weight: 700; cursor: pointer; }
 .iem-x { background: transparent; border: 0; color: #cbd5e1; font-size: 1.4rem; cursor: pointer; }
 .iem-modes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 16px 20px; background: #141b27; }
 .iem-mode { padding: 14px 8px; border-radius: 10px; border: 2px solid #2c3a52; background: #1b2433; color: #e2e8f0; font-weight: 700; font-size: 1.02rem; cursor: pointer; transition: all .12s; }

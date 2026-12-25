@@ -1,15 +1,79 @@
-// මිල එකතුව: pick a supplier code, then an item code, and see that item's sales (today's
-// working-day sales, as on the billing screen) added up for each price per kg.
+// මිල එකතුව: today's working-day sales (as on the billing screen) added up per item and price per kg.
+// Supplier code and item code are both optional:
+//   - nothing chosen      → every sale, as "විකුණුම් මිල එකතුවක් ලෙස" (නම | මලු | බැගින් | කිලෝ | අගය)
+//   - supplier and/or item → the same table for those sales, with the totals, the commission and
+//                            the final total underneath (like the old shop's supplier summary)
 import React, { useEffect, useMemo, useState } from 'react';
 import api from '../../api';
 import { tr } from '../../i18n';
-import { SHOP_NAME } from '../../config/shop';
+import { SHOP_NAME, BILL_PHONES } from '../../config/shop';
 import { printHtml } from '../../utils/printHtml';
+import { saleGross, saleCommission } from '../../utils/supplierCommission';
 
 const up = (v) => String(v ?? '').trim().toUpperCase();
 const num = (v) => parseFloat(v) || 0;
 const money = (n) => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const kg = (n) => num(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+const plain = (n) => num(n).toFixed(2); // table cells, as on the old report (155465.00)
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 2026-12-24 -> 26/12/24
+const shortDate = (v) => {
+    const d = String(v || '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(2, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}` : d;
+};
+const pct = (p) => `${Number(p.toFixed(2))}%`;
+
+const REPORT_CSS = `
+.ps-paper { background: #fffef5; color: #000; padding: 18px 22px; font-family: 'Iskoola Pota', 'Noto Sans Sinhala', Arial, sans-serif; }
+.ps-top { display: flex; justify-content: space-between; align-items: baseline; }
+.ps-shop { font-size: 22px; font-weight: 800; }
+.ps-date { font-size: 14px; }
+.ps-sub { display: flex; gap: 60px; font-weight: 700; margin: 2px 0 6px 14px; font-size: 15px; }
+.ps-filter { margin: 0 0 6px 14px; font-size: 14px; }
+.ps-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; font-size: 15px; }
+.ps-table th { font-weight: 600; text-align: left; padding: 6px 10px; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+.ps-table th:first-child { border-left: 1.5px solid #000; }
+.ps-table th:last-child { border-right: 1.5px solid #000; }
+.ps-table td { padding: 4px 10px; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+.ps-table td:first-child { border-left: 1.5px solid #000; font-size: 17px; }
+.ps-table td:last-child { border-right: 1.5px solid #000; }
+.ps-table .r { text-align: right; }
+.ps-table th.r { text-align: right; }
+.ps-total td { border: 0 !important; font-size: 18px; padding-top: 8px; border-bottom: 4px double #000 !important; }
+.ps-sum { width: 62%; margin-left: auto; margin-right: 15%; font-size: 17px; border-collapse: collapse; }
+.ps-sum td { padding: 3px 6px; }
+.ps-sum .r { text-align: right; }
+.ps-final td { border-top: 1.5px solid #000; border-bottom: 4px double #000; font-weight: 700; }
+`;
+
+/** One report as HTML: used on screen and for printing, so both look the same */
+const reportHtml = (r) => {
+    const rows = r.rows.map(x => `
+        <tr><td>${esc(x.name)}</td><td class="r">${x.packs}</td><td class="r">${plain(x.price)}</td>
+        <td class="r">${plain(x.weight)}</td><td class="r">${plain(x.value)}</td></tr>`).join('');
+    const filter = r.filtered
+        ? `<div class="ps-filter">${r.supplier ? `${esc(tr('සැපයුම්කරු'))}: <b>${esc(r.supplier)}</b>` : ''}${r.supplier && r.item ? ' &nbsp; ' : ''}${r.item ? `${esc(tr('භාණ්ඩය'))}: <b>${esc(r.item)}${r.itemName ? ' - ' + esc(r.itemName) : ''}</b>` : ''}</div>`
+        : '';
+    const totals = r.filtered ? `
+        <tr class="ps-total"><td></td><td class="r">${r.totals.packs}</td><td></td>
+        <td class="r">${money(r.totals.weight)}</td><td class="r">${money(r.totals.value)}</td></tr>` : '';
+    const summary = r.filtered ? `
+        <table class="ps-sum">
+            <tr><td>${esc(tr('එකතුව :'))}</td><td></td><td class="r">${money(r.totals.value)}</td></tr>
+            <tr><td>${esc(tr('කොමිස් මුදල :'))}</td><td class="r">${r.commissionPct !== null ? pct(r.commissionPct) : ''}</td><td class="r">${money(r.totals.commission)}</td></tr>
+            <tr class="ps-final"><td>${esc(tr('අවසන් එකතුව :'))}</td><td></td><td class="r">${money(r.totals.value - r.totals.commission)}</td></tr>
+        </table>` : '';
+    return `
+    <div class="ps-paper">
+        <div class="ps-top"><div class="ps-shop">${esc(SHOP_NAME)}</div><div class="ps-date">${esc(tr('දිනය'))} : ${esc(shortDate(r.date))}</div></div>
+        <div class="ps-sub"><span>${esc(tr('විකුණුම් මිල එකතුවක් ලෙස'))}</span><span>${esc(tr('දු.අ'))} :${esc(BILL_PHONES.split(',').join(', '))}</span></div>
+        ${filter}
+        <table class="ps-table">
+            <thead><tr><th>${esc(tr('නම'))}</th><th class="r">${esc(tr('මලු'))}</th><th class="r">${esc(tr('බැගින්'))}</th><th class="r">${esc(tr('කිලෝ'))}</th><th class="r">${esc(tr('අගය'))}</th></tr></thead>
+            <tbody>${rows || `<tr><td colspan="5" style="text-align:center">${esc(tr('විකුණුම් නොමැත'))}</td></tr>`}${totals}</tbody>
+        </table>
+        ${summary}
+    </div>`;
+};
 
 const PriceSummaryModal = ({ isOpen, onClose }) => {
     const [sales, setSales] = useState([]);
@@ -17,7 +81,7 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
     const [error, setError] = useState('');
     const [supplier, setSupplier] = useState('');
     const [item, setItem] = useState('');
-    const [report, setReport] = useState(null); // { supplier, item, itemName, rows, totals }
+    const [report, setReport] = useState(null);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -29,14 +93,14 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
             .finally(() => setLoading(false));
     }, [isOpen]);
 
+    // Supplier list (narrowed to the chosen item), item list (narrowed to the chosen supplier)
     const supplierCodes = useMemo(
-        () => [...new Set(sales.map(s => up(s.supplier_code)).filter(Boolean))].sort(),
-        [sales]
+        () => [...new Set(sales.filter(s => !item || up(s.item_code) === item).map(s => up(s.supplier_code)).filter(Boolean))].sort(),
+        [sales, item]
     );
-
     const itemOptions = useMemo(() => {
         const map = new Map();
-        sales.filter(s => up(s.supplier_code) === supplier).forEach(s => {
+        sales.filter(s => !supplier || up(s.supplier_code) === supplier).forEach(s => {
             const code = up(s.item_code);
             if (code && !map.has(code)) map.set(code, s.item_name || '');
         });
@@ -45,75 +109,51 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
 
     const handleSubmit = (e) => {
         e.preventDefault();
-        if (!supplier || !item) return;
-        const lines = sales.filter(s => up(s.supplier_code) === supplier && up(s.item_code) === item);
-        // One group per price per kg (highest first), each with its sale lines and a subtotal
-        const byPrice = new Map();
+        const lines = sales.filter(s => (!supplier || up(s.supplier_code) === supplier) && (!item || up(s.item_code) === item));
+        // One row per item and price per kg: item name A-Z, then price low to high
+        const groups = new Map();
         lines.forEach(s => {
             const price = num(s.price_per_kg);
-            const row = byPrice.get(price) || { price, lines: 0, packs: 0, weight: 0, value: 0, sales: [] };
-            row.lines += 1;
-            row.packs += parseInt(s.packs) || 0;
-            row.weight += num(s.weight);
-            row.value += num(s.weight) * price;
-            row.sales.push({
-                date: s.Date ? String(s.Date).slice(0, 10) : (s.created_at ? String(s.created_at).slice(0, 10) : ''),
-                billNo: s.bill_no || '-',
-                customer: up(s.customer_code) || '-',
-                weight: num(s.weight),
-                price,
-                packs: parseInt(s.packs) || 0,
-                value: num(s.weight) * price,
-            });
-            byPrice.set(price, row);
+            const key = `${up(s.item_code)}|${price}`;
+            const g = groups.get(key) || { name: s.item_name || up(s.item_code), price, packs: 0, weight: 0, value: 0 };
+            g.packs += parseInt(s.packs) || 0;
+            g.weight += num(s.weight);
+            g.value += num(s.weight) * price;
+            groups.set(key, g);
         });
-        const rows = [...byPrice.values()].sort((a, b) => b.price - a.price);
-        rows.forEach(r => r.sales.sort((a, b) => String(a.billNo).localeCompare(String(b.billNo), undefined, { numeric: true })));
-        const totals = rows.reduce((t, r) => ({
-            lines: t.lines + r.lines, packs: t.packs + r.packs, weight: t.weight + r.weight, value: t.value + r.value,
-        }), { lines: 0, packs: 0, weight: 0, value: 0 });
+        const rows = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.price - b.price);
+        const totals = {
+            packs: rows.reduce((t, r) => t + r.packs, 0),
+            weight: rows.reduce((t, r) => t + r.weight, 0),
+            value: rows.reduce((t, r) => t + r.value, 0),
+            commission: lines.reduce((t, s) => t + saleCommission(s), 0),
+        };
+        const gross = lines.reduce((t, s) => t + saleGross(s), 0);
+        const firstDate = lines.find(s => s.Date)?.Date || sales.find(s => s.Date)?.Date || new Date().toISOString();
         setReport({
             supplier, item,
-            itemName: itemOptions.find(([code]) => code === item)?.[1] || '',
+            itemName: item ? (itemOptions.find(([code]) => code === item)?.[1] || '') : '',
+            filtered: !!(supplier || item),
             rows, totals,
-            average: totals.weight > 0 ? totals.value / totals.weight : 0,
+            // the commission rate, when one supplier is chosen
+            commissionPct: supplier && gross > 0 ? (totals.commission / gross) * 100 : null,
+            date: firstDate,
         });
     };
 
-    const COLUMNS = [tr("🗓️ දිනය"), tr("බිල් අංකය"), tr("ගෙණුම්කරු කේතය"), tr("බර (kg)"), tr("මිල (1kg)"), tr("පැක්"), tr("මුළු මුදල (Rs.)")];
-
     const handlePrint = () => {
         if (!report) return;
-        const cell = 'border:1px solid #1e5a14;padding:6px 8px';
-        const body = report.rows.map(g => g.sales.map(l => `
-            <tr><td style="${cell};text-align:center">${l.date}</td><td style="${cell};text-align:center">${l.billNo}</td>
-            <td style="${cell};text-align:center">${l.customer}</td><td style="${cell};text-align:right">${kg(l.weight)}</td>
-            <td style="${cell};text-align:right">${money(l.price)}</td><td style="${cell};text-align:right">${l.packs}</td>
-            <td style="${cell};text-align:right;font-weight:bold">${money(l.value)}</td></tr>`).join('') + `
-            <tr style="background:#e2efda;font-weight:bold"><td colspan="3" style="${cell};text-align:right">${tr("මිල")} ${money(g.price)} ${tr("එකතුව:")}</td>
-            <td style="${cell};text-align:right">${kg(g.weight)}</td><td style="${cell}"></td>
-            <td style="${cell};text-align:right">${g.packs}</td><td style="${cell};text-align:right">${money(g.value)}</td></tr>`).join('');
-        printHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-            body{font-family:Arial,sans-serif;padding:16px;color:#000} table{width:100%;border-collapse:collapse;font-size:13px}
-        </style></head><body>
-            <h3 style="margin:0 0 4px">${SHOP_NAME} — ${tr("මිල එකතුව")}</h3>
-            <div style="margin-bottom:10px">${tr("සැපයුම්කරු")}: <b>${report.supplier}</b> &nbsp; ${tr("භාණ්ඩය")}: <b>${report.item}${report.itemName ? ' - ' + report.itemName : ''}</b> &nbsp; ${new Date().toLocaleDateString('en-GB')}</div>
-            <table><thead><tr>${COLUMNS.map(c => `<th style="${cell};background:#fff;font-weight:bold;text-align:center">${c}</th>`).join('')}</tr></thead>
-            <tbody>${body}</tbody>
-            <tfoot><tr style="font-weight:bold;background:#c6e0b4"><td colspan="3" style="${cell};text-align:right">${tr("මුළු එකතුව:")}</td>
-            <td style="${cell};text-align:right">${kg(report.totals.weight)}</td><td style="${cell};text-align:right">${money(report.average)}</td>
-            <td style="${cell};text-align:right">${report.totals.packs}</td><td style="${cell};text-align:right">${money(report.totals.value)}</td></tr></tfoot></table>
-        </body></html>`);
+        printHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(tr('මිල එකතුව'))}</title><style>
+            @page { size: A4 portrait; margin: 10mm; } body { margin: 0; } ${REPORT_CSS}
+            .ps-paper { background: #fff; }
+        </style></head><body>${reportHtml(report)}</body></html>`);
     };
 
     if (!isOpen) return null;
 
-    // Same look as the GRN sales report: white header, green lines, light grey rows
-    const th = { backgroundColor: '#fff', color: '#000', padding: '10px 8px', border: '1px solid #1e5a14', fontWeight: 'bold', textAlign: 'center', whiteSpace: 'nowrap' };
-    const td = { padding: '7px 8px', border: '1px solid #1e5a14', color: '#000' };
-
     return (
         <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1050 }} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+            <style>{REPORT_CSS}</style>
             <div className={`modal-dialog ${report ? 'modal-xl' : 'modal-md'}`}>
                 <div className="modal-content" style={{ borderRadius: '12px', border: 'none', overflow: 'hidden' }}>
                     <div className="modal-header" style={{ backgroundColor: '#A6CAF0' }}>
@@ -128,71 +168,34 @@ const PriceSummaryModal = ({ isOpen, onClose }) => {
                                 <div className="mb-3">
                                     <label className="form-label fw-bold">{tr("සැපයුම්කරු කේතය")}</label>
                                     <select className="form-select" value={supplier} autoFocus
-                                        onChange={(e) => { setSupplier(e.target.value); setItem(''); }}>
-                                        <option value="">{tr("-- තෝරන්න --")}</option>
+                                        onChange={(e) => {
+                                            const v = e.target.value;
+                                            setSupplier(v);
+                                            // keep the item only if that supplier sold it
+                                            if (v && item && !sales.some(s => up(s.supplier_code) === v && up(s.item_code) === item)) setItem('');
+                                        }}>
+                                        <option value="">{tr("-- සියලුම --")}</option>
                                         {supplierCodes.map(code => <option key={code} value={code}>{code}</option>)}
                                     </select>
                                 </div>
                                 <div className="mb-3">
                                     <label className="form-label fw-bold">{tr("භාණ්ඩ කේතය")}</label>
-                                    <select className="form-select" value={item} disabled={!supplier}
-                                        onChange={(e) => setItem(e.target.value)}>
-                                        <option value="">{tr("-- තෝරන්න --")}</option>
+                                    <select className="form-select" value={item} onChange={(e) => setItem(e.target.value)}>
+                                        <option value="">{tr("-- සියලුම --")}</option>
                                         {itemOptions.map(([code, name]) => <option key={code} value={code}>{code}{name ? ` - ${name}` : ''}</option>)}
                                     </select>
                                 </div>
-                                {!loading && supplierCodes.length === 0 && !error && (
+                                {!loading && sales.length === 0 && !error && (
                                     <div className="text-muted mb-2">{tr("අද විකුණුම් නොමැත")}</div>
                                 )}
-                                <button type="submit" className="btn btn-primary w-100 fw-bold" disabled={!supplier || !item}>
+                                <button type="submit" className="btn btn-primary w-100 fw-bold" disabled={loading}>
                                     {tr("වාර්තාව පෙන්වන්න")}
                                 </button>
                             </form>
                         ) : (
                             <>
-                                <div className="mb-2 fw-bold">
-                                    {tr("සැපයුම්කරු")}: {report.supplier} &nbsp;·&nbsp; {tr("භාණ්ඩය")}: {report.item}{report.itemName ? ` - ${report.itemName}` : ''}
-                                </div>
-                                <div style={{ backgroundColor: '#2b5f19', padding: '10px', borderRadius: '6px', overflowX: 'auto' }}>
-                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem', backgroundColor: '#ececec' }}>
-                                        <thead>
-                                            <tr>{COLUMNS.map(c => <th key={c} style={th}>{c}</th>)}</tr>
-                                        </thead>
-                                        <tbody>
-                                            {report.rows.map(g => (
-                                                <React.Fragment key={g.price}>
-                                                    {g.sales.map((l, i) => (
-                                                        <tr key={i}>
-                                                            <td style={{ ...td, textAlign: 'center' }}>{l.date}</td>
-                                                            <td style={{ ...td, textAlign: 'center' }}>{l.billNo}</td>
-                                                            <td style={{ ...td, textAlign: 'center' }}>{l.customer}</td>
-                                                            <td style={{ ...td, textAlign: 'right' }}>{kg(l.weight)}</td>
-                                                            <td style={{ ...td, textAlign: 'right' }}>{money(l.price)}</td>
-                                                            <td style={{ ...td, textAlign: 'right' }}>{l.packs}</td>
-                                                            <td style={{ ...td, textAlign: 'right', fontWeight: 'bold' }}>{money(l.value)}</td>
-                                                        </tr>
-                                                    ))}
-                                                    <tr style={{ backgroundColor: '#e2efda', fontWeight: 'bold' }}>
-                                                        <td colSpan={3} style={{ ...td, textAlign: 'right' }}>{tr("මිල")} {money(g.price)} {tr("එකතුව:")}</td>
-                                                        <td style={{ ...td, textAlign: 'right' }}>{kg(g.weight)}</td>
-                                                        <td style={td}></td>
-                                                        <td style={{ ...td, textAlign: 'right' }}>{g.packs}</td>
-                                                        <td style={{ ...td, textAlign: 'right' }}>{money(g.value)}</td>
-                                                    </tr>
-                                                </React.Fragment>
-                                            ))}
-                                        </tbody>
-                                        <tfoot>
-                                            <tr style={{ backgroundColor: '#c6e0b4', fontWeight: 'bold' }}>
-                                                <td colSpan={3} style={{ ...td, textAlign: 'right' }}>{tr("මුළු එකතුව:")}</td>
-                                                <td style={{ ...td, textAlign: 'right' }}>{kg(report.totals.weight)}</td>
-                                                <td style={{ ...td, textAlign: 'right' }} title={tr("සාමාන්‍ය මිල")}>{money(report.average)}</td>
-                                                <td style={{ ...td, textAlign: 'right' }}>{report.totals.packs}</td>
-                                                <td style={{ ...td, textAlign: 'right' }}>{money(report.totals.value)}</td>
-                                            </tr>
-                                        </tfoot>
-                                    </table>
-                                </div>
+                                <div style={{ border: '1px solid #ccc', borderRadius: 6, overflowX: 'auto' }}
+                                    dangerouslySetInnerHTML={{ __html: reportHtml(report) }} />
                                 <div className="d-flex gap-2 mt-3">
                                     <button type="button" className="btn btn-secondary" onClick={() => setReport(null)}>← {tr("ආපසු")}</button>
                                     <button type="button" className="btn btn-success fw-bold" onClick={handlePrint}>🖨️ {tr("මුද්‍රණය")}</button>
