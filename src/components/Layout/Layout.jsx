@@ -16,6 +16,7 @@ import { tr, getLang, setLang, LANGUAGES } from '../../i18n';
 import { flushSaleQueue } from '../SalesEntry/saleQueue';
 import LoanSmsPanel, { LOAN_SMS_CSS } from '../LoanManager/LoanSmsPanel';
 import PriceSummaryModal from '../PriceSummary/PriceSummaryModal';
+import IncomeExpenseModal from '../IncomeExpense/IncomeExpenseModal';
 
 const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
     const location = useLocation();
@@ -47,6 +48,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
     const [isDayProcessModalOpen, setIsDayProcessModalOpen] = useState(false);
     const [isSmsPanelOpen, setIsSmsPanelOpen] = useState(false); // 📱 text.lk SMS settings
     const [isPriceSummaryOpen, setIsPriceSummaryOpen] = useState(false); // මිල එකතුව report
+    const [isIncomeExpenseOpen, setIsIncomeExpenseOpen] = useState(false); // ආදායම/වියදම dashboard
 
     // === Mobile nav collapse ===
     const [isNavOpen, setIsNavOpen] = useState(false);
@@ -247,6 +249,15 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                                 <span className="me-3 fw-bold" style={{ color: '#ff4444', fontSize: '1.1rem' }}>{settingValue}</span>
                                 <button
                                     type="button"
+                                    className="btn btn-sm btn-warning me-2"
+                                    style={{ fontWeight: 'bold' }}
+                                    onClick={() => setIsIncomeExpenseOpen(true)}
+                                    title={tr("ණය, වියදම්, වැටුප්, ආදායම")}
+                                >
+                                    💰 {tr("ආදායම/වියදම")}
+                                </button>
+                                <button
+                                    type="button"
                                     className="btn btn-sm btn-outline-light me-3"
                                     style={{ fontWeight: 'bold' }}
                                     onClick={() => setIsSmsPanelOpen(true)}
@@ -376,6 +387,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
             <SalesReportModal isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
             <GrnReportModal isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
             <PriceSummaryModal isOpen={isPriceSummaryOpen} onClose={() => setIsPriceSummaryOpen(false)} />
+            <IncomeExpenseModal isOpen={isIncomeExpenseOpen} onClose={() => setIsIncomeExpenseOpen(false)} />
             {isSmsPanelOpen && (
                 <>
                     <style>{LOAN_SMS_CSS}</style>
