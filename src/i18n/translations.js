@@ -6,6 +6,7 @@ const EN = {
     "නව ගෙණුම්කරු ලෙස එක් කරන්න": "Add as a new customer",
     "නව ගෙණුම්කරු": "New customer",
     "විස්තරය ඇතුළත් කරන්න": "Enter the description",
+    "ගත් ණය": "Loans taken",
     "ආදායම/වියදම": "Income/Expenses",
     "අලුත් ණය එකතුව": "New Loan",
     "පෙර ණය ලැබීම": "Loan Settlement",

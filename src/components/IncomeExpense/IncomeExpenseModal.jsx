@@ -63,6 +63,7 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     const [customers, setCustomers] = useState([]);
     const [entries, setEntries] = useState([]);
     const [balance, setBalance] = useState(null); // number (negative = customer owes) or null
+    const [loanParts, setLoanParts] = useState(null); // { taken, paid }: balance = taken − paid
     const [balanceLoading, setBalanceLoading] = useState(false);
     const [listOpen, setListOpen] = useState(false);
     const [active, setActive] = useState(0);
@@ -131,7 +132,10 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
         if (!id) { setBalance(null); return; }
         setBalanceLoading(true);
         api.get(`/customers/${id}/loans-total`)
-            .then(({ data }) => setBalance(parseFloat(data?.total_amount) || 0))
+            .then(({ data }) => {
+                setBalance(parseFloat(data?.total_amount) || 0);
+                setLoanParts(data && data.loans_taken !== undefined ? { taken: parseFloat(data.loans_taken) || 0, paid: parseFloat(data.loans_paid) || 0 } : null);
+            })
             .catch(() => setBalance(null))
             .finally(() => setBalanceLoading(false));
     }, []);
@@ -139,7 +143,10 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
     const fetchBalanceByName = useCallback((code) => {
         setBalanceLoading(true);
         api.get(`/customers-loans-total-by-name?name=${encodeURIComponent(code)}`)
-            .then(({ data }) => setBalance(parseFloat(data?.total_amount) || 0))
+            .then(({ data }) => {
+                setBalance(parseFloat(data?.total_amount) || 0);
+                setLoanParts(data && data.loans_taken !== undefined ? { taken: parseFloat(data.loans_taken) || 0, paid: parseFloat(data.loans_paid) || 0 } : null);
+            })
             .catch(() => setBalance(null))
             .finally(() => setBalanceLoading(false));
     }, []);
@@ -362,6 +369,11 @@ const IncomeExpenseModal = ({ isOpen, onClose }) => {
                                     : credit
                                         ? <>{tr('ගෙණුම්කරුට හිමි මුදල')}: <b>Rs. {money(balance)}</b></>
                                         : <>{tr('ණය ශේෂයක් නැත')}</>}
+                                {!balanceLoading && balance !== null && loanParts && (loanParts.taken > 0 || loanParts.paid > 0) && (
+                                    <div className="iem-calc">
+                                        {tr('ගත් ණය')} Rs. {money(loanParts.taken)} − {tr('ගෙවූ මුදල')} Rs. {money(loanParts.paid)} = {tr('ශේෂය')} Rs. {money(loanParts.taken - loanParts.paid)}
+                                    </div>
+                                )}
                             </div>
                         )}
 
@@ -518,6 +530,7 @@ const IEM_CSS = `
 .iem-balance.owes { background: #7f1d1d; color: #fee2e2; }
 .iem-balance.credit { background: #14532d; color: #dcfce7; }
 .iem-balance.clear { background: #1e293b; color: #e2e8f0; }
+.iem-calc { font-size: .9rem; opacity: .9; margin-top: 3px; }
 .iem-save { padding: 8px 22px; border-radius: 6px; border: 0; background: #16a34a; color: #fff; font-weight: 700; font-size: 1.05rem; cursor: pointer; }
 .iem-save:disabled { opacity: .6; }
 .iem-sms { margin-left: 182px; display: flex; align-items: center; gap: 12px; color: #b9f6ca; font-weight: 700; font-size: .95rem; }
