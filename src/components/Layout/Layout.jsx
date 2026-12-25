@@ -17,6 +17,7 @@ import { flushSaleQueue } from '../SalesEntry/saleQueue';
 import LoanSmsPanel, { LOAN_SMS_CSS } from '../LoanManager/LoanSmsPanel';
 import PriceSummaryModal from '../PriceSummary/PriceSummaryModal';
 import IncomeExpenseModal from '../IncomeExpense/IncomeExpenseModal';
+import EmailSettingsPanel from './EmailSettingsPanel';
 
 const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
     const location = useLocation();
@@ -49,6 +50,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
     const [isSmsPanelOpen, setIsSmsPanelOpen] = useState(false); // 📱 text.lk SMS settings
     const [isPriceSummaryOpen, setIsPriceSummaryOpen] = useState(false); // මිල එකතුව report
     const [isIncomeExpenseOpen, setIsIncomeExpenseOpen] = useState(false); // ආදායම/වියදම dashboard
+    const [isEmailPanelOpen, setIsEmailPanelOpen] = useState(false); // 📧 report email recipients
 
     // === Mobile nav collapse ===
     const [isNavOpen, setIsNavOpen] = useState(false);
@@ -265,6 +267,15 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                                 >
                                     📱 SMS
                                 </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-light me-3"
+                                    style={{ fontWeight: 'bold' }}
+                                    onClick={() => setIsEmailPanelOpen(true)}
+                                    title={tr("ඊමේල් සැකසුම්")}
+                                >
+                                    📧 {tr("ඊමේල්")}
+                                </button>
                                 <div className="btn-group btn-group-sm me-3" role="group" aria-label="Language">
                                     <button
                                         type="button"
@@ -394,6 +405,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                     <LoanSmsPanel onClose={() => setIsSmsPanelOpen(false)} />
                 </>
             )}
+            {isEmailPanelOpen && <EmailSettingsPanel onClose={() => setIsEmailPanelOpen(false)} />}
             <DayProcessModal isOpen={isDayProcessModalOpen} onClose={closeDayProcessModal} />
         </div>
     );

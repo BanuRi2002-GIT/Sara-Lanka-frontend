@@ -66,13 +66,19 @@ const LoanReportModal = ({ onClose }) => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [customer, setCustomer] = useState('');
+    // Today's lines by default (the working day); choose a date range to see older ones
+    const [today, setToday] = useState('');
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
 
     useEffect(() => {
         // every loan line from the start (the loans endpoint takes a date range)
         api.get('/customers-loans/data', { params: { start_date: '2000-01-01', end_date: '2100-12-31' } })
-            .then(({ data }) => setLines((data?.loans || []).filter(l => l.loan_type === 'today' || l.loan_type === 'old')))
+            .then(({ data }) => {
+                setLines((data?.loans || []).filter(l => l.loan_type === 'today' || l.loan_type === 'old'));
+                const d = String(data?.settingDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+                setToday(d); setFrom(d); setTo(d);
+            })
             .catch((e) => setError(e.response?.data?.message || e.message))
             .finally(() => setLoading(false));
     }, []);
@@ -135,6 +141,8 @@ const LoanReportModal = ({ onClose }) => {
                     </select>
                     <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} title={tr('සිට')} />
                     <input type="date" value={to} onChange={(e) => setTo(e.target.value)} title={tr('දක්වා')} />
+                    <button type="button" className="lr-close" onClick={() => { setFrom(today); setTo(today); }} title={tr('අද දින පමණක්')}>{tr('අද')}</button>
+                    <button type="button" className="lr-close" onClick={() => { setFrom(''); setTo(''); }}>{tr('සියලුම දින')}</button>
                     <button type="button" className="lr-print" onClick={handlePrint} disabled={loading}>🖨️ {tr('මුද්‍රණය')}</button>
                     <button type="button" className="lr-close" onClick={onClose}>✕</button>
                 </div>
