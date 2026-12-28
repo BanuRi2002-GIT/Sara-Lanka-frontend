@@ -66,3 +66,10 @@ button:focus-visible {
     background-color: #f9f9f9;
   }
 }
+
+/* Password boxes inside the app (report / screen passwords): masked text inputs, so the browser
+   does not treat the page as a login form and offer saved logins in other boxes (e.g. sidebar search) */
+input[data-masked="true"] {
+  -webkit-text-security: disc;
+  text-security: disc;
+}

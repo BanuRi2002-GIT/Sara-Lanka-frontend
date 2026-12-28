@@ -320,7 +320,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                 <nav className="navbar navbar-dark fixed-bottom layout-bottom-nav" style={{ backgroundColor: '#000000', borderTop: '4px solid #008080', width: '100%', zIndex: 1030 }}>
                     <div className="container-fluid d-flex flex-nowrap justify-content-start align-items-center">
                         <input
-                            type="password"
+                            type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                             placeholder="Enter password"
                             value={bottomPassword}
                             onChange={handleBottomPasswordChange}

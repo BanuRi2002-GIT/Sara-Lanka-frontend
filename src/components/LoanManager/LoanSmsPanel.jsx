@@ -175,7 +175,7 @@ const LoanSmsPanel = ({ onClose, onSettingsChanged, onBalance }) => {
                         <div className="row g-2">
                             <div className="col-md-8">
                                 <label className="form-label fw-bold mb-0">API Token *</label>
-                                <input type="password" className="form-control" value={form.api_key} onChange={(e) => set('api_key', e.target.value)}
+                                <input type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other" className="form-control" value={form.api_key} onChange={(e) => set('api_key', e.target.value)}
                                     placeholder={settings?.api_key_masked ? `සුරැකි: ${settings.api_key_masked} (වෙනස් කිරීමට පමණක් ටයිප් කරන්න)` : 'text.lk → Developers → API Token'} autoComplete="new-password" />
                             </div>
                             <div className="col-md-4">

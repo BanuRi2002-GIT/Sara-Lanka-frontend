@@ -174,7 +174,7 @@ const GrnSaleReportModal = ({ isOpen, onClose }) => {
               <div className="mb-3">
                 <label className="form-label fw-bold">{tr("මුරපදය")}</label>
                 <input
-                  type="password"
+                  type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   className="form-control"
                   value={password}
                   onChange={handlePasswordChange}

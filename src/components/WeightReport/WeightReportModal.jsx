@@ -92,7 +92,7 @@ const WeightReportModal = ({ isOpen, onClose }) => {
                 <div className="mb-4">
                   <label className="form-label fw-bold">{tr("මුරපදය ඇතුලත් කරන්න (Password)")}</label>
                   <input
-                    type="password"
+                    type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                     className="form-control form-control-lg"
                     placeholder="Type password..."
                     value={password}

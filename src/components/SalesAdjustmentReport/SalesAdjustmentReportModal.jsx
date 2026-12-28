@@ -126,7 +126,7 @@ const SalesAdjustmentReportModal = ({ isOpen, onClose }) => {
                   {tr("පස්වර්ඩ් ඇතුල් කරන්න")}
                 </label>
                 <input
-                  type="password"
+                  type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   className="form-control"
                   placeholder={tr("පස්වර්ඩ්")}
                   value={password}

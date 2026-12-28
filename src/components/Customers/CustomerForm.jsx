@@ -297,7 +297,7 @@ export default function CustomerForm({ customer, onSubmit, onCancel }) {
                   Password (Unlock Credit Limit)
                 </label>
                 <input
-                  type="password"
+                  type="text" data-masked="true" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   className="form-control"
                   value={password}
                   onChange={handlePassword}

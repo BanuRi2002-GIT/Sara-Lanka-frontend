@@ -263,7 +263,6 @@ const CustomerList = React.memo(({ type, searchQuery, onSearchChange, selectedPr
                                         <span
                                             style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'inherit', width: '100%' }}
                                             className={`font-semibold ${isItemSelected ? 'text-black' : 'text-gray-700'}`}
-                                            title={buttonText}
                                         >
                                             {buttonText}
                                         </span>
