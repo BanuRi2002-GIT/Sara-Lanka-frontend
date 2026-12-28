@@ -19,6 +19,8 @@ const Highlight = ({ text, query }) => {
  * Supplier field of the billing screen: a search box with a dropdown table
  * (කෙටි නම | කෙ අකුර). Typing matches කෙ අකුර first (then කෙටි නම); Enter picks the
  * highlighted row. The sale still stores the supplier's code; the box shows only කෙටි නම.
+ * As soon as the typed letters are exactly one supplier's කෙ අකුර (and no other supplier's
+ * කෙ අකුර starts with them), that supplier is chosen at once – no Enter needed.
  */
 const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style }, inputRef) => {
     const [query, setQuery] = useState(null); // null = not typing, show the chosen supplier
@@ -35,7 +37,9 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
     const matches = useMemo(() => {
         const q = up(query);
         if (!q) return suppliers;
-        const byLetter = suppliers.filter((s) => up(s.short_letter).startsWith(q));
+        // An exact කෙ අකුර match comes first
+        const byLetter = suppliers.filter((s) => up(s.short_letter).startsWith(q))
+            .sort((a, b) => (up(b.short_letter) === q) - (up(a.short_letter) === q));
         const byName = suppliers.filter((s) => !byLetter.includes(s) && up(s.short_name).startsWith(q));
         return [...byLetter, ...byName];
     }, [suppliers, query]);
@@ -98,8 +102,20 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                 // The table opens only once a letter is typed (always capitals); an empty box closes it
                 onChange={(e) => {
                     const typed = e.target.value.toUpperCase();
+                    const q = up(typed);
+                    if (q) {
+                        const exact = suppliers.filter((s) => up(s.short_letter) === q);
+                        const longer = suppliers.some((s) => up(s.short_letter) !== q && up(s.short_letter).startsWith(q));
+                        if (exact.length === 1 && !longer) {
+                            // Unique කෙ අකුර typed: choose it now and show its කෙටි නම (selected, so typing again starts over)
+                            const input = e.target;
+                            choose(exact[0]);
+                            setTimeout(() => input.select(), 0);
+                            return;
+                        }
+                    }
                     setQuery(typed);
-                    setIsOpen(typed.trim() !== '');
+                    setIsOpen(q !== '');
                     setActive(0);
                 }}
                 onKeyDown={handleKeyDown}
