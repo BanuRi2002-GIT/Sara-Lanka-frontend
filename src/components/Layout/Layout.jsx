@@ -177,7 +177,8 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
         <div>
             {/* === Top Navigation Bar - Hidden on Supplier Report pages === */}
             {!shouldHideNavbar && (
-                <nav className="navbar navbar-expand-lg navbar-dark fixed-top" style={{ backgroundColor: '#000000', borderBottom: '4px solid #008080', width: '100%', zIndex: 1030 }}>
+                <nav className="navbar navbar-expand-lg navbar-dark fixed-top layout-top-nav" style={{ backgroundColor: '#000000', borderBottom: '4px solid #008080', width: '100%', zIndex: 1030 }}>
+                    <style>{TOP_NAV_CSS}</style>
                     <div className="container-fluid">
                         <Link className="navbar-brand fw-bold d-flex align-items-center me-3" to="/">
                             <i className="material-icons align-middle me-2">warehouse</i>
@@ -228,8 +229,8 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
 
                             {/* Print Mode and Bill Size Controls - Only show on Sales Entry page */}
                             {isSalesEntryPage && user?.role !== 'Admin' && (
-                                <div className="d-flex align-items-center me-3 ms-lg-4">
-                                    <label className="text-white me-2" style={{ fontSize: '0.9rem', whiteSpace: 'nowrap' }}>Print Mode:</label>
+                                <div className="d-flex align-items-center me-3 ms-lg-2 top-nav-print">
+                                    <label className="text-white me-1 top-nav-label" style={{ fontSize: '0.9rem', whiteSpace: 'nowrap' }}>Print:</label>
                                     <select
                                         value={localPrintMode}
                                         onChange={handlePrintModeChange}
@@ -247,8 +248,8 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                         </div>
 
                         {user && (
-                            <div className="d-flex align-items-center text-white py-2 py-lg-0">
-                                <span className="me-3 fw-bold" style={{ color: '#ff4444', fontSize: '1.1rem' }}>{settingValue}</span>
+                            <div className="d-flex align-items-center text-white py-2 py-lg-0 top-nav-right">
+                                <span className="me-2 fw-bold top-nav-date" style={{ color: '#ff4444', fontSize: '1.1rem', whiteSpace: 'nowrap' }}>{settingValue}</span>
                                 <button
                                     type="button"
                                     className="btn btn-sm btn-warning me-2"
@@ -410,5 +411,29 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
         </div>
     );
 };
+
+// Desktop: the whole top bar fits on one line (smaller buttons, tight spacing)
+const TOP_NAV_CSS = `
+@media (min-width: 992px) {
+  .layout-top-nav { padding-top: 4px; padding-bottom: 4px; }
+  .layout-top-nav .container-fluid { flex-wrap: nowrap; padding-left: 8px; padding-right: 8px; }
+  .layout-top-nav .navbar-brand { font-size: 15px; margin-right: 8px !important; padding: 0; white-space: nowrap; }
+  .layout-top-nav .navbar-brand .material-icons { font-size: 18px; margin-right: 4px !important; }
+  .layout-top-nav .layout-top-collapse,
+  .layout-top-nav .layout-top-collapse > div,
+  .layout-top-nav .navbar-nav,
+  .layout-top-nav .top-nav-right { flex-wrap: nowrap !important; }
+  .layout-top-nav .navbar-nav { gap: 4px !important; }
+  .layout-top-nav .btn { font-size: 12px !important; padding: 2px 7px !important; line-height: 1.4; white-space: nowrap; }
+  .layout-top-nav .nav-item.mx-1, .layout-top-nav .btn.mx-1 { margin-left: 0 !important; margin-right: 0 !important; }
+  .layout-top-nav .btn .material-icons { font-size: 15px; }
+  .layout-top-nav .top-nav-right { gap: 4px; }
+  .layout-top-nav .top-nav-right > * { margin-right: 0 !important; }
+  .layout-top-nav .top-nav-date { font-size: 13px !important; margin-right: 4px !important; }
+  .layout-top-nav .top-nav-print { margin-right: 8px !important; }
+  .layout-top-nav .top-nav-print .form-select { font-size: 12px; padding: 1px 22px 1px 6px; width: 82px !important; }
+  .layout-top-nav .top-nav-label { font-size: 12px !important; }
+}
+`;
 
 export default Layout;
