@@ -2492,7 +2492,7 @@ const SupplierReport = () => {
                     <div className="sr-side" style={printedContainerStyle}>
                         <div className="sr-side-section" style={printedSectionStyle}>
                             <h2 style={{ ...printedHeaderStyle, padding: '0 25px 10px 25px', marginBottom: '15px' }}> {tr("මුද්‍රණය කළ")} </h2>
-                            <input type="text" placeholder={tr("🔍 මුද්‍රිත සෙවීම...")} value={printedSearchTerm} onChange={(e) => setPrintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
+                            <input type="text" name="supplier-printed-search" autoComplete="off" autoCorrect="off" spellCheck={false} placeholder={tr("🔍 මුද්‍රිත සෙවීම...")} value={printedSearchTerm} onChange={(e) => setPrintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
                             {renderSupplierCodeList({ items: filteredPrintedItems, type: "printed", searchTerm: printedSearchTerm })}
                         </div>
                     </div>
@@ -2500,7 +2500,7 @@ const SupplierReport = () => {
                     <div className="sr-side" style={unprintedContainerStyle}>
                         <div className="sr-side-section" style={unprintedSectionStyle}>
                             <h2 style={{ ...unprintedHeaderStyle, padding: '0 25px 10px 25px', marginBottom: '15px', whiteSpace: 'nowrap' }}>{tr("මුද්‍රණය නොකළ")}</h2>
-                            <input type="text" placeholder={tr("🔍 මුද්‍රණ නොකළ සෙවීම...")} value={unprintedSearchTerm} onChange={(e) => setUnprintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
+                            <input type="text" name="supplier-unprinted-search" autoComplete="off" autoCorrect="off" spellCheck={false} placeholder={tr("🔍 මුද්‍රණ නොකළ සෙවීම...")} value={unprintedSearchTerm} onChange={(e) => setUnprintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
                             {renderSupplierCodeList({ items: filteredUnprintedItems, type: "unprinted", searchTerm: unprintedSearchTerm })}
                         </div>
                     </div>

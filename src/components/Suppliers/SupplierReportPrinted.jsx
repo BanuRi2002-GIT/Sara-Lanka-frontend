@@ -1392,7 +1392,7 @@ const handleUnprintedBillClick = async (supplierCode, billNo) => {
                     <div className="sr-side" style={printedContainerStyle}>
                         <div className="sr-side-section" style={printedSectionStyle}>
                             <h2 style={{ ...printedHeaderStyle, padding: '0 25px 10px 25px', marginBottom: '15px' }}> {tr("මුද්‍රණය කළ")} </h2>
-                            <input type="text" placeholder={tr("🔍 මුද්‍රිත සෙවීම...")} value={printedSearchTerm} onChange={(e) => setPrintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
+                            <input type="text" name="supplier-printed-search" autoComplete="off" autoCorrect="off" spellCheck={false} placeholder={tr("🔍 මුද්‍රිත සෙවීම...")} value={printedSearchTerm} onChange={(e) => setPrintedSearchTerm(e.target.value)} style={{ ...searchBarStyle, marginBottom: '20px', height: '22px', padding: '12px 25px' }} />
                             <SupplierCodeList items={filteredPrintedItems} type="printed" searchTerm={printedSearchTerm} />
                         </div>
                     </div>

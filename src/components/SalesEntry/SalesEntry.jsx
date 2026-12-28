@@ -231,6 +231,10 @@ const CustomerList = React.memo(({ type, searchQuery, onSearchChange, selectedPr
 
                 <input
                     type="text"
+                    name={`sidebar-search-${type}`}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder={`${tr("සෙවීම")} ${type === "printed" ? tr("බිල්පත් අංකය/කේතය...") : tr("ගනුදෙනු කේතය...")}`}
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value.toUpperCase())}
