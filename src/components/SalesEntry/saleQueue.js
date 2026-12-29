@@ -60,7 +60,7 @@ export class SaleQueue {
         this.lines = this.readStored();
     }
 
-    /** {onResults({saved, rejected}), onDelayed(bool), beforeSend()} of the screen that is open. */
+    /** {onResults({saved, rejected}), onDelayed(bool)} of the screen that is open. */
     setListener(listener) { this.listener = listener; }
 
     get size() { return this.lines.length; }
@@ -91,11 +91,29 @@ export class SaleQueue {
         return true;
     }
 
-    sendBatch() {
+    /** Change lines that are still waiting, e.g. {bill_printed: 'N'} when their bill is put on hold. */
+    patchWaiting(tempIds, patch) {
+        this.lines = this.lines.map(line => {
+            if (!tempIds.has(line.tempId)) return line;
+            const patched = { ...line, payload: { ...line.payload, ...patch }, row: { ...line.row, ...patch } };
+            try {
+                this.storage.setItem(this.prefix + line.client_key, JSON.stringify(patched));
+            } catch (e) {
+                console.warn('Could not keep the bill line in localStorage:', e);
+            }
+            return patched;
+        });
+    }
+
+    /**
+     * Send the waiting lines now. Printing passes its own `send` (the lines go along with the print
+     * request) and `only`, the temporary ids of the bill's lines.
+     */
+    sendBatch({ send = this.send, only = null } = {}) {
         if (this.sending) return this.sending;
         clearTimeout(this.timer);
         if (this.lines.length === 0) return Promise.resolve(true);
-        this.sending = this.runBatch().finally(() => {
+        this.sending = this.runBatch(send, only).finally(() => {
             this.sending = null;
             if (this.lines.length === 0) return;
             if (this.delayed) this.schedule(RETRY_DELAY_MS);
@@ -104,13 +122,11 @@ export class SaleQueue {
         return this.sending;
     }
 
-    async runBatch() {
-        let batch;
+    async runBatch(send, only) {
+        const batch = this.lines.filter(line => !only || only.has(line.tempId)).slice(0, only ? undefined : MAX_LINES_PER_REQUEST);
         let results;
         try {
-            await this.listener?.beforeSend?.();
-            batch = this.lines.slice(0, MAX_LINES_PER_REQUEST);
-            results = await this.send(batch.map(toRequestLine));
+            results = await send(batch.map(toRequestLine));
         } catch (error) {
             console.warn('Bill lines not saved yet, will retry:', error);
             this.setDelayed(true);

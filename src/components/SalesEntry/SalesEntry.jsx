@@ -9,10 +9,12 @@ import ImagePreviewModal from '../ImagePreviewModal';
 import { SHOP_PHONE } from '../../config/shop';
 import { BACKEND_URL } from '../../config/paths';
 import { printHtml } from '../../utils/printHtml';
-import PrintPreviewDialog from '../PrintPreviewDialog';
 import { tr } from '../../i18n';
 import SupplierPicker from './SupplierPicker';
 import { flushSaleQueue, getSaleQueue, newClientKey } from './saleQueue';
+import { mergeSalesChanges } from './salesSync';
+import { withRetry, SAVE_TIMEOUT_MS, REFRESH_TIMEOUT_MS } from '../../lib/requests';
+import { readMasterList, saveMasterList } from '../../lib/masterCache';
 
 const routes = {
     markPrinted: "/sales/mark-printed",
@@ -22,6 +24,7 @@ const routes = {
     markAllProcessed: "/sales/mark-all-processed",
     givenAmount: "/sales",
     sales: "/sales",
+    salesChanges: "/sales/changes",
     customers: "/customers",
     items: "/items",
     suppliers: "/suppliers",
@@ -30,8 +33,17 @@ const routes = {
     ttsSpeak: "/tts/speak"
 };
 
-const POLL_INTERVAL_MS = 30000;       // full list, as a safety net
-const VERSION_POLL_MS = 2000;         // quick "did anything change?" check for live sidebars
+const POLL_INTERVAL_MS = 4000;             // what changed on other computers (one small request)
+const FULL_REFRESH_MS = 10 * 60 * 1000;    // the complete list, as a safety net
+// The sales list from the last visit to this screen, so coming back shows it at once
+let lastShownSales = null;
+
+// Printed-bill keys are "CUSTOMERCODE-BILLNO". Customer codes can contain dashes themselves
+// (e.g. B-2-6), so split at the LAST dash: "B-2-6-1424" -> ["B-2-6", "1424"]
+const splitPrintedKey = (key) => {
+    const i = String(key).lastIndexOf('-');
+    return i < 0 ? [String(key), ''] : [String(key).slice(0, i), String(key).slice(i + 1)];
+};
 const LIST_PAGE_SIZE = 150; // long lists show this many rows; "Show more" adds the same again
 
 const UNSAVED_LINES_MESSAGE = tr("සමහර වාර්තා තවම සුරැකී නැත. අන්තර්ජාල සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.");
@@ -93,7 +105,7 @@ const speakSinhalaBillTotal = async (amount, times = 3) => {
     const words = numberToSinhalaWords(amount);
     const text = `බිල්පත් එකතුව රුපියල් ${words} යි`;
     try {
-        const res = await api.post(routes.ttsSpeak, { text });
+        const res = await api.post(routes.ttsSpeak, { text }, { background: true, timeout: 15000 });
         const audioContent = res.data?.audioContent;
         if (!audioContent) throw new Error("No audio returned from TTS endpoint");
         const audioSrc = `data:audio/mp3;base64,${audioContent}`;
@@ -176,7 +188,7 @@ const buildPrintedBills = (allSales, isCashFilterActive) => {
 const buildUnprintedBills = (allSales) => {
     const bills = new Map();
     allSales.forEach(sale => {
-        if (sale.bill_printed && sale.bill_printed !== 'N') return;
+        if ((sale.bill_printed && sale.bill_printed !== 'N') || sale._printing) return;
         let bill = bills.get(sale.customer_code);
         if (!bill) {
             bill = { customerCode: sale.customer_code, billNo: null, sales: [], latest: null };
@@ -737,10 +749,8 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     const printMode = propPrintMode || localPrintMode;
     const setPrintMode = propSetPrintMode || setLocalPrintMode;
     // True until the first load of sales data finishes (drives the records table's loading row)
-    const [isLoadingAllSales, setIsLoadingAllSales] = useState(true);
+    const [isLoadingAllSales, setIsLoadingAllSales] = useState(!lastShownSales);
     // Last printed bill's final total, persisted in localStorage so it survives reloads/navigation
-    // Bill waiting in the app's own print window (F1): nothing is marked printed until Print
-    const [printJob, setPrintJob] = useState(null);
     const [lastPrintedBill, setLastPrintedBill] = useState(() => {
         try {
             const saved = localStorage.getItem('lastPrintedBill');
@@ -763,15 +773,21 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // Tracks in-flight edit requests so printing (F1) can wait for them to land
     // before snapshotting what to print.
     const pendingSaveRequestsRef = useRef([]);
-    // The hold (F5) request on its way: lines entered after F5 are sent only once it is done,
-    // because the server holds every open line it knows at that moment.
-    const holdRequestRef = useRef(null);
+    const savedIdByTempIdRef = useRef(new Map()); // waiting row's temporary id -> id of its saved record (null: refused)
+    const heldTempIdsRef = useRef(new Set());     // waiting rows put on hold (F5) before they were saved
+    const holdsRunningRef = useRef(0);
+    const holdChainRef = useRef(Promise.resolve());
+    const printingIdsRef = useRef(new Set());     // records of bills being printed right now
+    const printsRunningRef = useRef(0);
+    const printChainRef = useRef(Promise.resolve());
+    const salesAsOfRef = useRef(null);            // server time of the last sales refresh
+    const lastFullRefreshRef = useRef(0);
 
     const [state, setState] = useState({
-        allSales: [], selectedPrintedCustomer: null, selectedUnprintedCustomer: null, editingSaleId: null,
+        allSales: lastShownSales || [], selectedPrintedCustomer: null, selectedUnprintedCustomer: null, editingSaleId: null,
         searchQueries: { printed: "", unprinted: "", farmerPrinted: "", farmerUnprinted: "" }, errors: {}, loanAmount: 0, isManualClear: false,
         isSubmitting: false, formData: initialFormData, packCost: 0, customerSearchInput: "", itemSearchInput: "",
-        supplierSearchInput: "", currentBillNo: null, isLoading: false, customers: [], items: [], suppliers: [],
+        supplierSearchInput: "", currentBillNo: null, isLoading: false, customers: readMasterList('customers'), items: readMasterList('items'), suppliers: readMasterList('suppliers'),
         isPrinting: false, billSize: '3inch', priceManuallyChanged: false,
         gridPricePerKg: "", selectedSaleForBreakdown: null, showSavePhoneButton: false, isTelephoneValid: false,
         currentUser: null, bulkUpdateCustomerCode: "",
@@ -791,16 +807,14 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // so async handlers (F1/F5/save callbacks) never work from a stale closure snapshot.
     const allSalesRef = useRef(allSales);
     allSalesRef.current = allSales;
+    useEffect(() => { lastShownSales = allSales.filter(s => !s._pending && !s._printing); }, [allSales]);
     // Bumped on every local change to the list; a poll response that started before a local
     // change is discarded so it can't wipe out a record that was just saved/printed.
     const localSalesVersionRef = useRef(0);
-    // The last /sales answer as text: when the next one is identical the screen is left alone
-    const lastSalesResponseRef = useRef(null);
     const commitAllSales = (updater) => {
         const next = typeof updater === 'function' ? updater(allSalesRef.current) : updater;
         allSalesRef.current = next;
         localSalesVersionRef.current += 1;
-        lastSalesResponseRef.current = null;
         setState(prev => ({ ...prev, allSales: next }));
     };
 
@@ -1057,9 +1071,10 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     //End of functions releated to multiselect and bulk update
 
     const { newSales, printedSales, unprintedSales } = useMemo(() => ({
-        newSales: allSales.filter(s => s.id && s.bill_printed !== 'Y' && s.bill_printed !== 'N'),
+        // _printing: the bill is on its way to the printer, so it is no longer on the screen
+        newSales: allSales.filter(s => s.id && !s._printing && s.bill_printed !== 'Y' && s.bill_printed !== 'N'),
         printedSales: allSales.filter(s => s.bill_printed === 'Y'),
-        unprintedSales: allSales.filter(s => s.bill_printed === 'N' || !s.bill_printed || s.bill_printed === '')
+        unprintedSales: allSales.filter(s => !s._printing && (s.bill_printed === 'N' || !s.bill_printed || s.bill_printed === ''))
     }), [allSales]);
 
     const filterCustomers = (sales, query) => {
@@ -1081,7 +1096,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         else if (selectedPrintedCustomer) {
             if (selectedPrintedCustomer.includes('-')) {
                 // Split the key "CODE-BILLNO" and filter by both fields
-                const [cCode, bNo] = selectedPrintedCustomer.split('-');
+                const [cCode, bNo] = splitPrintedKey(selectedPrintedCustomer);
                 sales = [...sales, ...printedSales.filter(s =>
                     s.customer_code === cCode && String(s.bill_no) === String(bNo)
                 )];
@@ -1111,43 +1126,56 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     }, [displayedSales, state.selectedSalesIds]);
     const autoCustomerCode = useMemo(() => displayedSales.length > 0 && !isManualClear ? displayedSales[0].customer_code || "" : "", [displayedSales, isManualClear]);
     const currentBillNo = useMemo(() => {
-        if (selectedPrintedCustomer && selectedPrintedCustomer.includes('-')) return selectedPrintedCustomer.split('-')[1] || "N/A";
+        if (selectedPrintedCustomer && selectedPrintedCustomer.includes('-')) return splitPrintedKey(selectedPrintedCustomer)[1] || "N/A";
         if (selectedPrintedCustomer) return printedSales.find(s => s.customer_code === selectedPrintedCustomer)?.bill_no || "N/A";
         return "";
     }, [selectedPrintedCustomer, printedSales]);
 
 
-    // Only the answer of the latest request counts; an older one arriving late is ignored
-    const loanRequestRef = useRef(0);
+    // The loan total of the customer on screen. Only the latest customer's answer is shown; an older one
+    // arriving late is ignored. A bill sent to the printer keeps its own `loan`, even when the screen
+    // has moved on to the next customer.
+    const loanRef = useRef({ code: '', amount: 0, load: null });
     const loanTimerRef = useRef(null);
-    const cancelLoanRequest = () => {
+    const startLoan = (customerCode) => {
         clearTimeout(loanTimerRef.current);
-        loanRequestRef.current += 1;
-        return loanRequestRef.current;
+        const loan = { code: customerCode || '', amount: 0, request: null };
+        loan.load = () => {
+            if (!loan.code) return Promise.resolve(0);
+            loan.request ??= (async () => {
+                try {
+                    const response = await api.post(routes.getLoanAmount, { customer_short_name: loan.code }, { timeout: 8000 });
+                    loan.amount = parseFloat(response.data.total_loan_amount) || 0;
+                } catch { /* no loan amount: shown as 0 */ }
+                if (loanRef.current === loan) updateState({ loanAmount: loan.amount });
+                return loan.amount;
+            })();
+            return loan.request;
+        };
+        loanRef.current = loan;
+        return loan;
     };
-    const fetchLoanAmount = async (customerCode) => {
-        const requestId = cancelLoanRequest();
-        if (!customerCode) return updateState({ loanAmount: 0 });
-        let amount = 0;
-        try {
-            const response = await api.post(routes.getLoanAmount, { customer_short_name: customerCode });
-            amount = parseFloat(response.data.total_loan_amount) || 0;
-        } catch { /* no loan amount: shown as 0 */ }
-        if (loanRequestRef.current === requestId) updateState({ loanAmount: amount });
+    const cancelLoanRequest = () => { startLoan(''); };
+    const fetchLoanAmount = (customerCode) => {
+        const loan = startLoan(customerCode);
+        if (!customerCode) { updateState({ loanAmount: 0 }); return Promise.resolve(0); }
+        return loan.load();
     };
     // While a customer code is being typed: one request when the typing pauses, not one per letter
     const fetchLoanAmountWhileTyping = (customerCode) => {
         if (!customerCode) return fetchLoanAmount("");
-        cancelLoanRequest();
-        loanTimerRef.current = setTimeout(() => fetchLoanAmount(customerCode), 300);
+        const loan = startLoan(customerCode);
+        loanTimerRef.current = setTimeout(loan.load, 300);
     };
 
     // First list from the server, plus what the server doesn't know yet: rows added while it was
     // loading and the waiting lines of the save queue.
+    const [shownFromLastVisit] = useState(() => new Set((lastShownSales || []).map(s => s.id)));
     const showLoadedSales = (salesData) => {
         commitAllSales(prev => {
             const loadedIds = new Set(salesData.map(s => s.id));
-            const addedMeanwhile = prev.filter(s => !loadedIds.has(s.id));
+            // Rows shown from the last visit that the server no longer lists are gone, not new
+            const addedMeanwhile = prev.filter(s => !loadedIds.has(s.id) && !shownFromLastVisit.has(s.id));
             const shownIds = new Set(addedMeanwhile.map(s => s.id));
             const waiting = saleQueue.lines.filter(line => !shownIds.has(line.tempId)).map(line => line.row);
             return [...salesData, ...addedMeanwhile, ...waiting];
@@ -1161,26 +1189,30 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             // asking for the list, or they would show twice: as a saved and as a waiting row.
             const loadSales = async () => {
                 await flushSaleQueue(3000);
-                return api.get(routes.sales);
+                return withRetry(() => api.get(routes.sales, { timeout: 60000 }));
             };
-            const [resSales, resCustomers, resItems, resSuppliers] = await Promise.all([
-                loadSales(), api.get(routes.customers), api.get(routes.items), api.get(routes.suppliers)
-            ]);
+            updateState({ currentUser: userData });
+            // The lists are shown from this computer's copy at once and refreshed here, each on its own:
+            // a slow one does not hold up the others
+            const refreshMaster = async (name) => {
+                const { data } = await withRetry(() => api.get(routes[name]), { tries: 3, delayMs: 1500 });
+                const list = data.data || data[name] || data || [];
+                if (!Array.isArray(list)) return;
+                saveMasterList(name, list);
+                updateState({ [name]: list });
+            };
+            ['customers', 'items', 'suppliers'].forEach(name => refreshMaster(name)
+                .catch(() => updateState({ errors: { form: 'Failed to load data. Check console.' } })));
+
+            const resSales = await loadSales();
+            salesAsOfRef.current = resSales.data.as_of || null;
+            lastFullRefreshRef.current = Date.now();
             const salesData = resSales.data.data || resSales.data.sales || resSales.data || [];
-            const customersData = resCustomers.data.data || resCustomers.data.customers || resCustomers.data || [];
-            const itemsData = resItems.data.data || resItems.data.items || resItems.data || [];
-            const suppliersData = resSuppliers.data.data || resSuppliers.data.suppliers || resSuppliers.data || [];
             showLoadedSales(Array.isArray(salesData) ? salesData : []);
-            updateState({
-                customers: customersData,
-                items: itemsData,
-                suppliers: suppliersData,
-                isLoading: false,
-                currentUser: userData
-            });
+            updateState({ isLoading: false });
         } catch {
             updateState({ errors: { form: 'Failed to load data. Check console.' } });
-            showLoadedSales([]); // lines still waiting to be saved stay visible
+            if (!lastShownSales?.length) showLoadedSales([]); // lines still waiting to be saved stay visible
         } finally {
             setIsLoadingAllSales(false);
             // Lines left from before the page was closed or reloaded
@@ -1194,61 +1226,48 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     // If the list was changed locally while this request was in flight (a save, print or F5),
     // the response is older than what is on screen, so it is dropped; the next poll catches up.
     const refreshInFlightRef = useRef(false);
-    const printJobOpenRef = useRef(false);
-    const printingNowRef = useRef(false); // F1 print running (no preview window)
-    printJobOpenRef.current = !!printJob;
-    // True when the server's list is now on screen (or was already); false when skipped or failed
     const fetchSalesOnly = async () => {
-        if (refreshInFlightRef.current || document.hidden || printJobOpenRef.current || printingNowRef.current) return false;
-        if (saleQueue.isBusy || holdRequestRef.current || pendingSaveRequestsRef.current.length > 0) return false;
+        const busy = () => saleQueue.isBusy || holdsRunningRef.current > 0 || printsRunningRef.current > 0 || pendingSaveRequestsRef.current.length > 0;
+        if (refreshInFlightRef.current || document.hidden || busy()) return;
 
         refreshInFlightRef.current = true;
         const versionAtStart = localSalesVersionRef.current;
+        const changedHere = () => localSalesVersionRef.current !== versionAtStart || holdsRunningRef.current > 0 || printsRunningRef.current > 0;
+        const show = (next) => {
+            allSalesRef.current = next;
+            setState(prev => ({ ...prev, allSales: next }));
+        };
         try {
-            // Kept as text: an unchanged list is recognised without parsing or rendering anything
-            const { data: text } = await api.get(routes.sales, { transformResponse: [raw => raw] });
-            if (localSalesVersionRef.current !== versionAtStart) return false;
-            if (text === lastSalesResponseRef.current) return true;
-            const data = JSON.parse(text);
+            // Usual case: ask only for what changed since the last refresh, a few hundred bytes
+            if (salesAsOfRef.current && Date.now() - lastFullRefreshRef.current < FULL_REFRESH_MS) {
+                const { data } = await api.get(routes.salesChanges, { params: { since: salesAsOfRef.current }, timeout: REFRESH_TIMEOUT_MS });
+                if (changedHere()) return;
+                const merged = mergeSalesChanges(allSalesRef.current, data);
+                if (merged) {
+                    salesAsOfRef.current = data.as_of;
+                    if (merged !== allSalesRef.current) show(merged);
+                    return;
+                }
+                // null: the server has records this screen does not know: read the complete list
+            }
+            const { data } = await api.get(routes.sales, { timeout: 60000 });
+            if (changedHere()) return;
             const salesData = data.data || data.sales || data || [];
-            if (!Array.isArray(salesData)) return false;
-            commitAllSales(salesData);
-            lastSalesResponseRef.current = text;
-            return true;
+            if (!Array.isArray(salesData)) return;
+            salesAsOfRef.current = data.as_of || null;
+            lastFullRefreshRef.current = Date.now();
+            show(mergeSalesChanges(allSalesRef.current, { ids: salesData.map(s => s.id), changed: salesData }));
         } catch (error) {
             console.error("Failed to refresh sales data:", error);
-            return false;
+            if (error.response) salesAsOfRef.current = null; // refused by the server: next time the complete list
         } finally {
             refreshInFlightRef.current = false;
         }
     };
 
-    // Poll the database periodically so the printed/unprinted sidebars stay live without reloading the page.
+    // Live sidebars: a bill printed, held or entered on another computer shows up within this time
     useEffect(() => {
         const interval = setInterval(fetchSalesOnly, POLL_INTERVAL_MS);
-        return () => clearInterval(interval);
-    }, []);
-
-    // Live sidebars: every 2 s ask the server for a tiny fingerprint of the sales list and fetch
-    // the list only when it changed (a bill printed, held or entered on another computer).
-    useEffect(() => {
-        let lastVersion = null;
-        let checking = false;
-        let supported = true;
-        const check = async () => {
-            if (!supported || checking || document.hidden || printJobOpenRef.current || printingNowRef.current) return;
-            checking = true;
-            try {
-                const { data } = await api.get(`${routes.sales}/version`);
-                const version = data?.version;
-                if (version && version !== lastVersion && await fetchSalesOnly()) lastVersion = version;
-            } catch (error) {
-                if (error?.response?.status === 404) supported = false; // older server: 30 s refresh only
-            } finally {
-                checking = false;
-            }
-        };
-        const interval = setInterval(check, VERSION_POLL_MS);
         return () => clearInterval(interval);
     }, []);
 
@@ -1256,7 +1275,6 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     useEffect(() => {
         setIsSavingDelayed(saleQueue.delayed);
         saleQueue.setListener({
-            beforeSend: () => holdRequestRef.current,
             onDelayed: setIsSavingDelayed,
             onResults: ({ saved, rejected }) => {
                 // Put each saved record in the place of its pending row. Lines the server merged
@@ -1264,10 +1282,18 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 const saleById = new Map();
                 const saleIdByTempId = new Map();
                 saved.forEach(({ line, sale }) => {
-                    if (sale) saleById.set(sale.id, sale);
+                    if (sale) {
+                        let row = sale;
+                        // Put on hold (F5) while it was being saved: it stays in the unprinted list
+                        if (heldTempIdsRef.current.delete(line.tempId) && sale.bill_printed !== 'Y') row = { ...row, bill_printed: 'N' };
+                        // Its bill is being printed: it stays off the screen
+                        if (printingIdsRef.current.has(line.tempId)) { printingIdsRef.current.add(sale.id); row = { ...row, _printing: true }; }
+                        saleById.set(sale.id, row);
+                    }
                     saleIdByTempId.set(line.tempId, sale?.id ?? null);
                 });
                 rejected.forEach(({ line }) => saleIdByTempId.set(line.tempId, null));
+                saleIdByTempId.forEach((saleId, tempId) => savedIdByTempIdRef.current.set(tempId, saleId));
 
                 commitAllSales(prev => {
                     const next = [];
@@ -1816,15 +1842,15 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     };
 
     // The records on the current bill (same selection the table shows), taken from the latest
-    // list rather than this render's snapshot. Rows still being saved are left out.
-    const getCurrentBillSales = () => {
-        const list = allSalesRef.current.filter(s => !s._pending);
+    // list rather than this render's snapshot. Rows still being saved are left out unless asked for.
+    const getCurrentBillSales = ({ withPending = false } = {}) => {
+        const list = allSalesRef.current.filter(s => !s._printing && (withPending || !s._pending));
         let sales = list.filter(s => s.id && s.bill_printed !== 'Y' && s.bill_printed !== 'N');
         if (selectedUnprintedCustomer) {
             sales = [...sales, ...list.filter(s => (s.bill_printed === 'N' || !s.bill_printed) && s.customer_code === selectedUnprintedCustomer)];
         } else if (selectedPrintedCustomer) {
             if (selectedPrintedCustomer.includes('-')) {
-                const [cCode, bNo] = selectedPrintedCustomer.split('-');
+                const [cCode, bNo] = splitPrintedKey(selectedPrintedCustomer);
                 sales = [...sales, ...list.filter(s => s.bill_printed === 'Y' && s.customer_code === cCode && String(s.bill_no) === String(bNo))];
             } else {
                 sales = [...sales, ...list.filter(s => s.bill_printed === 'Y' && s.customer_code === selectedPrintedCustomer)];
@@ -1949,7 +1975,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             } else if (selectedPrintedCustomer) {
                 billPrintedStatus = 'Y';
                 billNoToUse = selectedPrintedCustomer.includes('-')
-                    ? selectedPrintedCustomer.split('-')[1]
+                    ? splitPrintedKey(selectedPrintedCustomer)[1]
                     : printedSales.find(s => s.customer_code === selectedPrintedCustomer)?.bill_no;
             } else if (selectedUnprintedCustomer) {
                 billPrintedStatus = 'N';
@@ -2026,13 +2052,14 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         // --- 4. SAVE THE EDIT ---
         // The tracked promise covers the request AND merging its result into the list, so
         // F1/F5/given-amount can wait on it and then read a list that already includes it.
+        const keepPrinting = (s) => (printingIdsRef.current.has(s.id) && s.bill_printed !== 'Y' ? { ...s, _printing: true } : s);
         const savePromise = (async () => {
             try {
                 // The new price also goes to the customer's other lines of this item, so lines
                 // entered before this edit must be on the server first
                 if (shouldUpdateRelatedPrice && !(await saleQueue.flush())) throw new Error(UNSAVED_LINES_MESSAGE);
 
-                const response = await api.put(`${routes.sales}/${editingSaleId}`, payload);
+                const response = await api.put(`${routes.sales}/${editingSaleId}`, payload, { timeout: SAVE_TIMEOUT_MS });
 
                 // --- 5. DATA SYNC: merge against the LATEST list (allSalesRef), not this
                 // submit's snapshot, so several saves resolving out of order never erase each other.
@@ -2040,22 +2067,23 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 const updatedIds = new Set(updatedSales.map(s => s.id));
                 commitAllSales(prev => prev
                     .filter(s => !updatedIds.has(s.id))
-                    .concat(updatedSales));
+                    .concat(updatedSales.map(keepPrinting)));
+                return true;
             } catch (error) {
                 // Put the edited row's original values back
-                commitAllSales(prev => prev.map(s => s.id === editingSaleId ? (originalRecord || { ...s, _pending: false }) : s));
+                commitAllSales(prev => prev.map(s => s.id === editingSaleId ? keepPrinting(originalRecord || { ...s, _pending: false }) : s));
                 updateState({
                     errors: { form: error.response?.data?.message || error.message || "An error occurred" }
                 });
+                return false;
             }
         })();
+        savePromise.saleId = editingSaleId;
         pendingSaveRequestsRef.current.push(savePromise);
         await savePromise;
         pendingSaveRequestsRef.current = pendingSaveRequestsRef.current.filter(p => p !== savePromise);
     };
     const handleCustomerClick = async (type, customerCode, billNo = null, salesRecords = []) => {
-        if (state.isPrinting) return;
-
         if (currentUser?.role === 'Admin') {
             console.log("Admin user clicked customer:", { customerCode, billNo, salesRecords });
             console.log("adminViewRef current:", adminViewRef.current);
@@ -2108,38 +2136,27 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
             const calculatedFinal = totals.billTotal + totals.totalBagPrice;
 
-            try {
-                let fetchedGivenAmount = "";
-                // If it's a printed bill, try to fetch the amount already stored
-                if (isPrinted) {
-                    try {
-                        const response = await api.get(`${routes.getCustomerGivenAmount}/${customerCode}`);
-                        fetchedGivenAmount = response.data?.given_amount ?? calculatedFinal.toFixed(2);
-                    } catch (error) {
-                        fetchedGivenAmount = salesRecords[0]?.given_amount || calculatedFinal.toFixed(2);
-                    }
-                }
+            // Fill the form at once from the records already here; the stored given amount of a printed
+            // bill follows when the server answers, if that bill is still on screen
+            setFormData({
+                ...initialFormData,
+                customer_code: customerCode,
+                customer_name: customer?.name || "",
+                telephone_no: customer?.telephone_no || "",
+                given_amount: isPrinted ? (salesRecords[0]?.given_amount || calculatedFinal.toFixed(2)) : ""
+            });
+            fetchLoanAmount(customerCode);
+            refs.supplier_code.current?.focus();
 
-                setFormData({
-                    ...initialFormData,
-                    customer_code: customerCode,
-                    customer_name: customer?.name || "",
-                    telephone_no: customer?.telephone_no || "",
-                    given_amount: fetchedGivenAmount // This fills the field immediately
-                });
-
-                fetchLoanAmount(customerCode);
-                refs.supplier_code.current?.focus();
-
-            } catch (error) {
-                setFormData({
-                    ...initialFormData,
-                    customer_code: customerCode,
-                    customer_name: customer?.name || "",
-                    telephone_no: customer?.telephone_no || "",
-                    given_amount: calculatedFinal.toFixed(2)
-                });
-                fetchLoanAmount(customerCode);
+            if (isPrinted) {
+                api.get(`${routes.getCustomerGivenAmount}/${encodeURIComponent(customerCode)}`, { timeout: REFRESH_TIMEOUT_MS })
+                    .then(response => {
+                        const stored = response.data?.given_amount ?? calculatedFinal.toFixed(2);
+                        setState(prev => (prev.selectedPrintedCustomer === selectionKey && prev.editingSaleId === null && prev.formData.customer_code === customerCode
+                            ? { ...prev, formData: { ...prev.formData, given_amount: stored } }
+                            : prev));
+                    })
+                    .catch(() => { });
             }
         } else {
             handleClearForm();
@@ -2159,52 +2176,48 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
     // F5 (hold bill): the bill moves to the unprinted list and the screen clears at once; the
     // server is told in the background. If the server refuses, the records are put back.
-    const holdInFlightRef = useRef(false);
     // Every entry field empty, no bill selected, cursor back in the customer box
     const clearScreenForNextBill = () => {
         handleClearForm();
         updateState({ selectedUnprintedCustomer: null, selectedPrintedCustomer: null });
         refs.customer_code_input.current?.focus();
     };
-    const handleMarkAllProcessed = async () => {
-        if (holdInFlightRef.current) return;
-        holdInFlightRef.current = true;
-        try {
-            // Records entered a moment ago must be saved first, or they'd be left behind
-            if (!(await waitForPendingSaves())) {
-                alert(UNSAVED_LINES_MESSAGE);
-                return;
-            }
+    // Records still on their way to the server are included: they are held as soon as they are saved.
+    const handleMarkAllProcessed = () => {
+        const toHold = allSalesRef.current.filter(s => s.id && !s._printing && (s.bill_printed === 'N' || !s.bill_printed));
+        // Nothing to hold: F5 still gives a clean screen
+        clearScreenForNextBill();
+        if (toHold.length > 0) holdRows(toHold);
+    };
 
-            const salesToProcess = allSalesRef.current.filter(s =>
-                !s._pending && s.id && (s.bill_printed === 'N' || !s.bill_printed || s.bill_printed === ''));
-            if (salesToProcess.length === 0) {
-                // Nothing to hold: F5 still gives a clean screen
-                clearScreenForNextBill();
-                return;
-            }
+    // Moves records to the unprinted list here at once and on the server in the background
+    // (one hold after the other).
+    const holdRows = (toHold) => {
+        const rowIds = new Set(toHold.map(s => s.id));
+        const previousStatus = new Map(toHold.map(s => [s.id, s.bill_printed]));
 
-            const ids = new Set(salesToProcess.map(s => s.id));
-            const previousStatus = new Map(salesToProcess.map(s => [s.id, s.bill_printed]));
+        // Lines not saved yet are saved as unprinted straight away
+        toHold.forEach(s => { if (s.id < 0) heldTempIdsRef.current.add(s.id); });
+        saleQueue.patchWaiting(rowIds, { bill_printed: 'N' });
+        commitAllSales(prev => prev.map(s => rowIds.has(s.id) ? { ...s, bill_printed: "N", _printing: undefined } : s));
 
-            // --- Instant UI ---
-            commitAllSales(prev => prev.map(s => ids.has(s.id) ? { ...s, bill_printed: "N" } : s));
-            clearScreenForNextBill();
-
-            // --- Server in the background ---
-            const rollback = (reason) => {
-                console.error("Failed to mark sales as processed:", reason);
-                commitAllSales(prev => prev.map(s => ids.has(s.id) ? { ...s, bill_printed: previousStatus.get(s.id) } : s));
+        holdsRunningRef.current += 1;
+        const hold = async () => {
+            await waitForPendingSaves(); // lines the server did not take yet stay in the queue, as unprinted
+            const savedIdOf = (id) => (id < 0 ? savedIdByTempIdRef.current.get(id) : id);
+            const ids = [...new Set([...rowIds].map(savedIdOf).filter(Boolean))];
+            if (ids.length === 0) return;
+            try {
+                const response = await withRetry(() => api.post(routes.markAllProcessed, { sales_ids: ids }, { timeout: SAVE_TIMEOUT_MS }), { tries: 3 });
+                if (!response.data.success) throw new Error(response.data.message);
+            } catch (error) {
+                console.error("Failed to mark sales as processed:", error.message);
+                const before = new Map([...rowIds].map(id => [savedIdOf(id), previousStatus.get(id)]));
+                commitAllSales(prev => prev.map(s => before.has(s.id) && s.bill_printed === 'N' ? { ...s, bill_printed: before.get(s.id) } : s));
                 updateState({ errors: { form: "Hold (F5) failed — the bill was not saved as unprinted. Please press F5 again." } });
-            };
-            const holdRequest = api.post(routes.markAllProcessed, { sales_ids: [...ids] })
-                .then(response => { if (!response.data.success) rollback(response.data.message); })
-                .catch(err => rollback(err.message))
-                .finally(() => { if (holdRequestRef.current === holdRequest) holdRequestRef.current = null; });
-            holdRequestRef.current = holdRequest;
-        } finally {
-            holdInFlightRef.current = false;
-        }
+            }
+        };
+        holdChainRef.current = holdChainRef.current.then(hold).catch(err => console.error(err)).finally(() => { holdsRunningRef.current -= 1; });
     };
     const printSingleContent = async (html, customerName) => {
         return new Promise((resolve) => {
@@ -2287,17 +2300,11 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
     // In your SalesEntry component, modify the handlePrintAndClear function:
 
-    const handlePrintAndClear = async () => {
-        // If any record submitted moments ago is still mid-request, wait for it to land
-        // before deciding what belongs on this bill — otherwise it can get left out.
-        // Each save merges its server result into allSalesRef before its promise settles, so
-        // after this the local list is exactly what the server saved: no full refetch needed.
-        if (!(await waitForPendingSaves())) {
-            alert(UNSAVED_LINES_MESSAGE);
-            return;
-        }
-
-        let salesData = getCurrentBillSales();
+    // F1: the bill leaves the screen at once and goes to the printer in the background, whatever the
+    // connection is doing; the cashier can enter the next bill meanwhile. If it cannot be printed the
+    // bill comes back (see returnUnprintedBill).
+    const handlePrintAndClear = () => {
+        const salesData = getCurrentBillSales({ withPending: true });
 
         if (!salesData.length) {
             alert(tr("මුද්‍රණය කිරීමට දත්ත නොමැත!"));
@@ -2305,164 +2312,164 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
             return;
         }
 
-        // Apply bulk printing combination if enabled
-        const shouldCombine = state.isBulkPrintEnabled;
-        let printData = salesData;
-
-        if (shouldCombine) {
-            printData = combineSalesForPrinting(salesData);
-        }
-
         // --- ZERO PRICE VALIDATION ---
-        const hasZeroPrice = printData.some(s => parseFloat(s.price_per_kg) === 0);
-        if (hasZeroPrice) {
+        if (salesData.some(s => !(parseFloat(s.price_per_kg) || 0))) {
             alert(tr("මිල 0 ලෙස ඇති අයිතම මුද්‍රණය කළ නොහැක."));
             return;
         }
 
         const customerCode = salesData[0].customer_code || "N/A";
-        const customerName = salesData[0].customer_code || salesData[0].customer_code || customerCode;
-        const mobile = salesData[0].mobile || SHOP_PHONE;
+        // The loan total: normally here already, otherwise its request starts now
+        const loan = loanRef.current.code ? loanRef.current : { amount: loanAmount || 0, load: () => Promise.resolve(loanAmount || 0) };
+        loan.load();
 
-        // Reuse the loan amount already tracked in state (kept fresh as the customer is
-        // selected/typed via fetchLoanAmount) instead of re-fetching it here.
-        const currentLoan = loanAmount || 0;
-
-        // Get original IDs for marking as printed
-        let idsToMark = salesData.map(s => s.id);
-        if (shouldCombine) {
-            idsToMark = printData.flatMap(s => s.original_ids);
-        }
-
-        // Compute the same bill total shown as "එකතුව" on the receipt (weight*price + pack cost,
-        // grouped by row id the same way ThermalBillHTML groups it) so the spoken amount matches the print.
-        const billFinalTotal = printData.reduce((sum, s) => {
-            const weight = parseFloat(s.weight) || 0;
-            const price = parseFloat(s.price_per_kg) || 0;
-            const packs = parseInt(s.packs) || 0;
-            return sum + (weight * price);
-        }, 0);
-
-        // FIXED: Use the printMode prop to determine which template to use
-        const buildReceipt = (billNo) => (printMode === 'a4'
-            ? buildA4ReceiptHTML(printData, billNo, customerName, mobile, currentLoan)
-            : buildFullReceiptHTML(printData, billNo, customerName, mobile, currentLoan, billSize));
-
-        // Open the app's own print window. The bill number is given when Print is pressed;
-        // a reprint already has its number.
-        // F1 goes straight to printing: no preview window in between (F2 still shows a preview)
-        executePrintJob({
-            buildReceipt,
+        const job = {
+            lineIds: salesData.map(s => s.id),
+            isReprint: salesData.every(s => s.bill_printed === 'Y'),
             customerCode,
-            customerName,
-            currentLoan,
-            idsToMark,
+            loan,
             telephoneNo: formData.telephone_no,
-            billFinalTotal,
-            busy: false,
-            error: '',
-        });
-        // The bill is in the print job: the entry fields are cleared right away
-        // (isManualClear keeps the bill's customer code from being filled back in behind it)
-        handleClearForm();
-        updateState({ isManualClear: true });
-    };
+            combine: state.isBulkPrintEnabled,
+            selection: { selectedPrintedCustomer, selectedUnprintedCustomer, currentBillNo: state.currentBillNo },
+        };
 
-    // Cancel in the print window: nothing was marked, the bill stays where it is
-    const handleCancelPrintJob = () => {
-        setPrintJob(null);
-        updateState({ isManualClear: false }); // back to the bill that was not printed
-        refs.customer_code_input.current?.focus();
-    };
+        job.lineIds.forEach(id => printingIdsRef.current.add(id));
+        const ids = new Set(job.lineIds);
+        if (!job.isReprint) commitAllSales(prev => prev.map(s => ids.has(s.id) ? { ...s, _printing: true } : s));
+        clearScreenForNextBill();
+        updateState({ currentBillNo: null, isPrinting: true });
 
-    // Print in the print window: mark printed (bill number + SMS), then print
-    const executePrintJob = async (jobArg) => {
-        const job = jobArg || printJob;
-        if (!job || job.busy || printingNowRef.current) return;
-        printingNowRef.current = true;
-
-        setPrintJob(prev => (prev ? { ...prev, busy: true, error: '' } : prev));
-        updateState({ isPrinting: true });
-
-        try {
-            const { idsToMark, customerName, billFinalTotal } = job;
-
-            const printResponse = await api.post(routes.markPrinted, {
-                sales_ids: idsToMark,
-                telephone_no: job.telephoneNo,
-                customer_code: job.customerCode,
-                customer_name: customerName,
-                loan_amount: job.currentLoan
+        // One bill after the other, in the order F1 was pressed
+        printsRunningRef.current += 1;
+        printChainRef.current = printChainRef.current
+            .then(() => printBill(job))
+            .catch(error => returnUnprintedBill(job, error))
+            .finally(() => {
+                printsRunningRef.current -= 1;
+                if (printsRunningRef.current > 0) return;
+                printingIdsRef.current.clear();
+                updateState({ isPrinting: false });
+                fetchSalesOnly(); // sync with the server in the background
             });
-
-            if (printResponse.data.status !== "success") {
-                throw new Error(tr("මුද්‍රණය අසාර්ථකයි"));
-            }
-
-            // The backend returns the number as `customer_bill_no`; missing it here used to
-            // trigger a full sales refetch before every print.
-            let billNo = printResponse.data.customer_bill_no
-                || printResponse.data.bill_no
-                || printResponse.data.data?.bill_no
-                || printResponse.data.sale?.bill_no
-                || printResponse.data.sales?.[0]?.bill_no
-                || (Array.isArray(printResponse.data.data) && printResponse.data.data[0]?.bill_no)
-                || "";
-
-            if (!billNo) {
-                console.warn("mark-printed response did not include a bill_no, refetching sales to find it:", printResponse.data);
-                try {
-                    const freshRes = await api.get(routes.sales);
-                    const freshSales = freshRes.data.data || freshRes.data.sales || freshRes.data || [];
-                    const matched = freshSales.find(s => idsToMark.includes(s.id) && s.bill_no);
-                    billNo = matched?.bill_no || "";
-                } catch (refetchErr) {
-                    console.warn("Failed to refetch sales for bill_no fallback:", refetchErr);
-                }
-            }
-
-            // Persist the last printed bill's total so it's still shown after a page reload/navigation
-            const lastPrintedBillInfo = { billNo, customerName, total: billFinalTotal, timestamp: Date.now() };
-            try {
-                localStorage.setItem('lastPrintedBill', JSON.stringify(lastPrintedBillInfo));
-            } catch (e) {
-                console.warn("Failed to persist last printed bill to localStorage:", e);
-            }
-            setLastPrintedBill(lastPrintedBillInfo);
-
-            // Announce the bill total in Sinhala (x3) as it prints (starts its audio request
-            // in the background), then send the bill straight to the printer — nothing else
-            // stands between the server's bill number and the printout.
-            speakSinhalaBillTotal(billFinalTotal);
-            const printDone = printHtml(job.buildReceipt(billNo));
-
-            // Update local state immediately (no page reload), merged against the latest list
-            // so it doesn't clobber any save that resolved meanwhile.
-            const markedIds = new Set(idsToMark);
-            commitAllSales(prev => prev.map(s =>
-                markedIds.has(s.id) ? { ...s, bill_printed: "Y", bill_no: billNo } : s
-            ));
-            updateState({ selectedPrintedCustomer: null, selectedUnprintedCustomer: null, isPrinting: false });
-
-            setPrintJob(null);
-            handleClearForm(true);
-
-            // Keep the cursor in the customer code field — the screen is ready for the next
-            // bill without waiting for the printer to finish.
-            refs.customer_code_input.current?.focus();
-
-            // Sync with the server in the background once the print has been handed off
-            printDone.then(() => fetchSalesOnly());
-
-        } catch (error) {
-            console.error("Printing error:", error);
-            setPrintJob(prev => (prev ? { ...prev, busy: false, error: tr("මුද්‍රණය කිරීමේදී දෝෂයක් ඇති විය. / Printing failed, please try again.") } : prev));
-            updateState({ isPrinting: false, isManualClear: false }); // the bill comes back on screen
-            alert(tr("මුද්‍රණය කිරීමේදී දෝෂයක් ඇති විය. / Printing failed, please try again."));
-        } finally {
-            printingNowRef.current = false;
-        }
     };
+
+    // Saves the bill's waiting lines and marks the bill printed, in one request when it can.
+    // Sending it again is safe: the server gives the same records and the same bill number.
+    const markBillPrinted = async (job) => {
+        const savedIds = () => [...new Set(job.lineIds.map(id => (id < 0 ? savedIdByTempIdRef.current.get(id) : id)))];
+        const mark = (lines) => api.post(routes.markPrinted, {
+            sales_ids: savedIds().filter(Boolean),
+            ...(lines && { lines }),
+            telephone_no: job.telephoneNo,
+            customer_code: job.customerCode,
+            customer_name: job.customerCode,
+            loan_amount: job.loan.amount,
+            defer_sms: true // sent by confirm-print, so the bill does not wait for the SMS and email
+        }, { timeout: SAVE_TIMEOUT_MS });
+
+        return withRetry(async () => {
+            if (saleQueue.sending) await saleQueue.sending; // a batch on its way may hold lines of this bill
+            const waiting = new Set(saleQueue.lines.map(line => line.tempId).filter(id => job.lineIds.includes(id)));
+            let response = null;
+            if (waiting.size > 0) {
+                let failure = null;
+                await saleQueue.sendBatch({
+                    only: waiting,
+                    send: async (lines) => {
+                        try {
+                            response = await mark(lines);
+                        } catch (error) {
+                            failure = error;
+                            throw error;
+                        }
+                        return response.data.results || [];
+                    },
+                });
+                if (failure) throw failure;
+            }
+            // A line the server refused is listed on screen with its reason; the bill is not printed without it
+            if (savedIds().includes(undefined)) throw new Error("Some lines are not saved yet"); // tried again
+            if (savedIds().includes(null)) throw Object.assign(new Error(tr("බිලේ සමහර වාර්තා සුරැකිය නොහැකි විය. කරුණාකර බිල පරීක්ෂා කරන්න.")), { response: { status: 422 }, forCashier: true });
+            response = response || await mark();
+            if (response.data.status !== "success") throw new Error(tr("මුද්‍රණය අසාර්ථකයි"));
+            return { response, ids: savedIds() };
+        }, { tries: 3 });
+    };
+
+    const printBill = async (job) => {
+        // Edits of this bill still being saved
+        const edits = await Promise.all(pendingSaveRequestsRef.current.filter(p => job.lineIds.includes(p.saleId)));
+        if (edits.includes(false)) throw Object.assign(new Error(tr("බිලේ සමහර වාර්තා සුරැකිය නොහැකි විය. කරුණාකර බිල පරීක්ෂා කරන්න.")), { forCashier: true });
+        await job.loan.load();
+        const { response, ids } = await markBillPrinted(job);
+
+        // Never print a customer bill without its number
+        const billNo = response.data.bill_no;
+        if (!billNo) throw new Error("No bill number was returned for this bill");
+
+        // The bill is made from the saved records
+        const byId = new Map(allSalesRef.current.map(s => [s.id, s]));
+        const lines = ids.map(id => byId.get(id)).filter(Boolean);
+        const { customerCode } = job;
+        const mobile = lines[0]?.mobile || SHOP_PHONE;
+        const printData = job.combine ? combineSalesForPrinting(lines) : lines;
+        // The same bill total shown as "එකතුව" on the receipt, so the spoken amount matches the print
+        const billFinalTotal = printData.reduce((sum, s) => sum + (parseFloat(s.weight) || 0) * (parseFloat(s.price_per_kg) || 0), 0);
+        const receipt = printMode === 'a4'
+            ? buildA4ReceiptHTML(printData, billNo, customerCode, mobile, job.loan.amount)
+            : buildFullReceiptHTML(printData, billNo, customerCode, mobile, job.loan.amount, billSize);
+
+        // Update the list first (merged against the latest one, so other saves are kept)
+        const printedIds = new Set(ids);
+        commitAllSales(prev => prev.map(s =>
+            printedIds.has(s.id) ? { ...s, bill_printed: "Y", bill_no: String(billNo), _printing: undefined } : s
+        ));
+
+        // Printing takes the keyboard for a moment: give it back to the field being typed in
+        const typingIn = document.activeElement;
+        printHtml(receipt);
+        window.focus();
+        typingIn?.focus?.({ preventScroll: true });
+
+        // Send the bill's SMS and email copy now that it is printing
+        withRetry(() => api.post(routes.confirmPrint, { print_token: response.data.print_token }, { background: true, timeout: 60000 }), { tries: 5, delayMs: 3000 })
+            .catch(err => console.warn("Bill SMS / email request failed:", err?.message || err));
+        // Announce the bill total in Sinhala (x3) as it prints
+        speakSinhalaBillTotal(billFinalTotal);
+
+        // Persist the last printed bill's total so it's still shown after a page reload/navigation
+        const lastPrintedBillInfo = { billNo, customerName: customerCode, total: billFinalTotal, timestamp: Date.now() };
+        try {
+            localStorage.setItem('lastPrintedBill', JSON.stringify(lastPrintedBillInfo));
+        } catch (e) {
+            console.warn("Failed to persist last printed bill to localStorage:", e);
+        }
+        setLastPrintedBill(lastPrintedBillInfo);
+    };
+
+    // The bill could not be printed. It comes back on the screen, unless the cashier is already
+    // entering the next bill: then it goes to the unprinted list, so the two are never mixed.
+    const returnUnprintedBill = (job, error) => {
+        console.error("Printing error:", error);
+        const message = error?.forCashier ? error.message : tr("මුද්‍රණය කිරීමේදී දෝෂයක් ඇති විය. / Printing failed, please try again.");
+        const ids = new Set(job.lineIds.map(id => (id < 0 ? savedIdByTempIdRef.current.get(id) || id : id)));
+        const rows = allSalesRef.current.filter(s => ids.has(s.id));
+        const nextBillStarted = !!refs.customer_code_input.current?.value.trim()
+            || allSalesRef.current.some(s => !ids.has(s.id) && !s._printing && s.bill_printed !== 'Y' && s.bill_printed !== 'N');
+
+        if (!job.isReprint && nextBillStarted) {
+            holdRows(rows);
+            alert(`${message}\n\n${job.customerCode}: ${tr("බිල මුද්‍රණය නොකළ ලැයිස්තුවට යවන ලදී.")}`);
+            return;
+        }
+        commitAllSales(prev => prev.map(s => ids.has(s.id) ? { ...s, _printing: undefined } : s));
+        if (!nextBillStarted) {
+            updateState({ ...job.selection, isManualClear: false });
+            fetchLoanAmount(job.customerCode === "N/A" ? "" : job.customerCode);
+        }
+        alert(message);
+    };
+
     // Dropdown options: rebuilt when their list or search text changes, not on every keystroke
     const customerOptions = useMemo(() => customers
         .filter(c => !customerSearchInput || c.short_name.charAt(0).toUpperCase() === customerSearchInput.charAt(0).toUpperCase())
@@ -2566,7 +2573,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
     return (
         <div className="sales-layout" style={{ maxWidth: '1400px', margin: '0 auto' }}>
             {isLoading && (<div className="fixed top-0 left-0 right-0 bg-blue-500 text-white py-1 text-center text-sm z-50">Refreshing data...</div>)}
-            {state.isPrinting && (<div className="fixed top-0 left-0 right-0 bg-yellow-500 text-black py-1 text-center text-sm z-50">Printing in progress... Please wait</div>)}
+            {state.isPrinting && (<div className="fixed top-0 left-0 right-0 bg-yellow-500 text-black py-1 text-center text-sm z-50">Printing in progress...</div>)}
 
             <div className="three-column-layout" style={{ opacity: isLoading ? 0.7 : 1, display: 'grid', gridTemplateColumns: '200px 1fr 200px', gap: '16px', padding: '10px', marginTop: '-149px' }}>
                 <div className="left-sidebar" style={{ backgroundColor: '#A6CAF0', borderRadius: '0.75rem', maxHeight: '80.5vh', overflowY: 'auto' }}>
@@ -2940,17 +2947,6 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                 </div>
             </div>
             {renderBillPreviewModal()}
-            {printJob && (
-                <PrintPreviewDialog
-                    html={printJob.previewHtml}
-                    title={`${tr("බිල මුද්‍රණය / Print bill —")} ${printJob.customerName}`}
-                    onPrint={executePrintJob}
-                    onCancel={handleCancelPrintJob}
-                    busy={printJob.busy}
-                    error={printJob.error}
-                    wide={printMode === 'a4'}
-                />
-            )}
         </div>
     );
 }

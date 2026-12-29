@@ -1,23 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../../api';
-import ItemReportModal from '../Itemrepo/ItemReportModal';
-import WeightReportModal from '../WeightReport/WeightReportModal';
-import GrnSaleReportModal from '../GrnSale/ReportModal';
-import GrnReportModal from '../GrnReport/GrnReportModal';
-import SalesAdjustmentReportModal from '../SalesAdjustmentReport/SalesAdjustmentReportModal';
-import GrnSalesOverviewReport from '../GrnSalesOverview/GrnSalesOverviewReport';
-import GrnSalesOverviewReport2 from '../GrnSalesOverview/GrnSalesOverviewReport2';
-import SalesReportModal from '../SalesReport/SalesReportModal';
-import DayProcessModal from '../Modals/DayProcessModal';
 import { SHOP_NAME } from '../../config/shop';
 import { APP_BASE } from '../../config/paths';
 import { tr, getLang, setLang, LANGUAGES } from '../../i18n';
 import { flushSaleQueue } from '../SalesEntry/saleQueue';
-import LoanSmsPanel, { LOAN_SMS_CSS } from '../LoanManager/LoanSmsPanel';
-import PriceSummaryModal from '../PriceSummary/PriceSummaryModal';
-import IncomeExpenseModal from '../IncomeExpense/IncomeExpenseModal';
-import EmailSettingsPanel from './EmailSettingsPanel';
+import { clearMasterLists } from '../../lib/masterCache';
+
+// Report windows (with the Excel / PDF libraries they use) load when they are first opened, so the
+// billing screen starts without them
+const ItemReportModal = lazy(() => import('../Itemrepo/ItemReportModal'));
+const WeightReportModal = lazy(() => import('../WeightReport/WeightReportModal'));
+const GrnSaleReportModal = lazy(() => import('../GrnSale/ReportModal'));
+const GrnReportModal = lazy(() => import('../GrnReport/GrnReportModal'));
+const SalesAdjustmentReportModal = lazy(() => import('../SalesAdjustmentReport/SalesAdjustmentReportModal'));
+const GrnSalesOverviewReport = lazy(() => import('../GrnSalesOverview/GrnSalesOverviewReport'));
+const GrnSalesOverviewReport2 = lazy(() => import('../GrnSalesOverview/GrnSalesOverviewReport2'));
+const SalesReportModal = lazy(() => import('../SalesReport/SalesReportModal'));
+const DayProcessModal = lazy(() => import('../Modals/DayProcessModal'));
+const PriceSummaryModal = lazy(() => import('../PriceSummary/PriceSummaryModal'));
+const IncomeExpenseModal = lazy(() => import('../IncomeExpense/IncomeExpenseModal'));
+const EmailSettingsPanel = lazy(() => import('./EmailSettingsPanel'));
+const LoanSmsPanel = lazy(() => import('../LoanManager/LoanSmsPanel').then(({ default: Panel, LOAN_SMS_CSS }) => ({
+    default: (props) => (<><style>{LOAN_SMS_CSS}</style><Panel {...props} /></>),
+})));
+
+// Nothing until the window is opened the first time; kept after that, so it remembers what was typed in it
+const OnceOpened = ({ as: Window, ...props }) => {
+    const [opened, setOpened] = useState(false);
+    if (props.isOpen && !opened) setOpened(true);
+    return opened || props.isOpen ? <Suspense fallback={null}><Window {...props} /></Suspense> : null;
+};
 
 const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintMode }) => {
     const location = useLocation();
@@ -109,6 +122,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
         await flushSaleQueue(5000);
         localStorage.removeItem('user');
         localStorage.removeItem('token');
+        clearMasterLists();
         // Redirect to hosted system login
         window.location.href = `${BASE_URL}/login`;
     };
@@ -389,25 +403,22 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                 </nav>
             )}
             
-            {/* Modals - Always visible */}
-            <ItemReportModal isOpen={isItemReportModalOpen} onClose={closeItemReportModal} onGenerateReport={() => { }} loading={false} />
-            <WeightReportModal isOpen={isWeightReportModalOpen} onClose={closeWeightReportModal} />
-            <GrnSaleReportModal isOpen={isGrnSaleReportModalOpen} onClose={closeGrnSaleReportModal} />
-            <SalesAdjustmentReportModal isOpen={isSalesAdjustmentReportModalOpen} onClose={closeSalesAdjustmentReportModal} />
-            <GrnSalesOverviewReport isOpen={isGrnSalesOverviewReportOpen} onClose={closeGrnSalesOverviewReport} />
-            <GrnSalesOverviewReport2 isOpen={isGrnSalesOverviewReport2Open} onClose={closeGrnSalesOverviewReport2} />
-            <SalesReportModal isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
-            <GrnReportModal isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
-            <PriceSummaryModal isOpen={isPriceSummaryOpen} onClose={() => setIsPriceSummaryOpen(false)} />
-            <IncomeExpenseModal isOpen={isIncomeExpenseOpen} onClose={() => setIsIncomeExpenseOpen(false)} />
+            {/* Modals */}
+            <OnceOpened as={ItemReportModal} isOpen={isItemReportModalOpen} onClose={closeItemReportModal} onGenerateReport={() => { }} loading={false} />
+            <OnceOpened as={WeightReportModal} isOpen={isWeightReportModalOpen} onClose={closeWeightReportModal} />
+            <OnceOpened as={GrnSaleReportModal} isOpen={isGrnSaleReportModalOpen} onClose={closeGrnSaleReportModal} />
+            <OnceOpened as={SalesAdjustmentReportModal} isOpen={isSalesAdjustmentReportModalOpen} onClose={closeSalesAdjustmentReportModal} />
+            <OnceOpened as={GrnSalesOverviewReport} isOpen={isGrnSalesOverviewReportOpen} onClose={closeGrnSalesOverviewReport} />
+            <OnceOpened as={GrnSalesOverviewReport2} isOpen={isGrnSalesOverviewReport2Open} onClose={closeGrnSalesOverviewReport2} />
+            <OnceOpened as={SalesReportModal} isOpen={isSalesReportModalOpen} onClose={closeSalesReportModal} />
+            <OnceOpened as={GrnReportModal} isOpen={isGrnReportModalOpen} onClose={closeGrnReportModal} />
+            <OnceOpened as={PriceSummaryModal} isOpen={isPriceSummaryOpen} onClose={() => setIsPriceSummaryOpen(false)} />
+            <OnceOpened as={IncomeExpenseModal} isOpen={isIncomeExpenseOpen} onClose={() => setIsIncomeExpenseOpen(false)} />
             {isSmsPanelOpen && (
-                <>
-                    <style>{LOAN_SMS_CSS}</style>
-                    <LoanSmsPanel onClose={() => setIsSmsPanelOpen(false)} />
-                </>
+                <Suspense fallback={null}><LoanSmsPanel onClose={() => setIsSmsPanelOpen(false)} /></Suspense>
             )}
-            {isEmailPanelOpen && <EmailSettingsPanel onClose={() => setIsEmailPanelOpen(false)} />}
-            <DayProcessModal isOpen={isDayProcessModalOpen} onClose={closeDayProcessModal} />
+            {isEmailPanelOpen && <Suspense fallback={null}><EmailSettingsPanel onClose={() => setIsEmailPanelOpen(false)} /></Suspense>}
+            <OnceOpened as={DayProcessModal} isOpen={isDayProcessModalOpen} onClose={closeDayProcessModal} />
         </div>
     );
 };

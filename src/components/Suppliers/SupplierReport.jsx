@@ -7,6 +7,15 @@ import { printHtml } from '../../utils/printHtml';
 import PrintPreviewDialog from '../PrintPreviewDialog';
 import { tr } from '../../i18n';
 import { saleGross, saleCommission } from '../../utils/supplierCommission';
+import { withRetry, SAVE_TIMEOUT_MS, REFRESH_TIMEOUT_MS } from '../../lib/requests';
+
+// How often the side lists and the open bill are refreshed (one small request; paused while the
+// window is hidden). Opening a bill always reads it fresh, so this only shows other PCs' changes.
+const REFRESH_MS = 8000;
+// The mouse must rest on a bill this long before it is loaded in advance
+const HOVER_LOAD_MS = 120;
+// Side lists from the last visit, so the screen opens at once and refreshes behind it
+let lastSummary = null;
 
 // Surfaces the real backend error (Laravel validation errors, custom error/message
 // fields, etc.) instead of a hardcoded generic string, so failures are diagnosable
@@ -348,8 +357,8 @@ const SupplierReport = () => {
     const navigate = useNavigate();
 
     // State for all data
-    const [summary, setSummary] = useState({ printed: [], unprinted: [] });
-    const [isLoading, setIsLoading] = useState(true);
+    const [summary, setSummary] = useState(() => lastSummary || { printed: [], unprinted: [] });
+    const [isLoading, setIsLoading] = useState(!lastSummary);
     const [isRefreshing, setIsRefreshing] = useState(false); // New state for auto-refresh indicator
 
     // 🚀 BULK SELECTION STATE (add these with your other state variables)
@@ -411,7 +420,6 @@ const SupplierReport = () => {
     const [payingAmount, setPayingAmount] = useState('');
     const [loanStatus, setLoanStatus] = useState(''); // For feedback
 
-    const [currentView, setCurrentView] = useState('summary');
     const [profilePic, setProfilePic] = useState(null);
     // Add these with your other state variables
     const [isImageModalOpen, setIsImageModalOpen] = useState(false);
@@ -471,160 +479,77 @@ const SupplierReport = () => {
     const [applyToAllSameItems, setApplyToAllSameItems] = useState(true);
 
     // 🚀 AUTO-REFRESH: Store interval reference
-    const refreshIntervalRef = useRef(null);
+    const summaryChangesRef = useRef(0); // bumped when a printed bill is moved between the lists here
+    const pendingPrintRef = useRef(false); // F4 pressed while the bill was still loading
     const isPrintingOrUpdatingRef = useRef(false);
-    const autoRefreshInFlightRef = useRef(false);
     // Identifies the bill currently selected, so late responses for a previously
     // clicked bill (or an in-flight auto-refresh) can't overwrite the details panel.
     const activeBillKeyRef = useRef(null);
 
-    // --- Function to fetch the summary data ---
-    const fetchSummary = useCallback(async (isAutoRefresh = false) => {
-        // Don't fetch if we're in the middle of printing or updating
-        if (isPrintingOrUpdatingRef.current) {
-            console.log("⏸️ Skipping refresh - printing or updating in progress");
-            return;
-        }
+    useEffect(() => { if (!isLoading) lastSummary = summary; }, [summary, isLoading]);
 
-        // Set refreshing state for auto-refresh, but not for initial load
-        if (isAutoRefresh) {
-            setIsRefreshing(true);
-        } else {
-            setIsLoading(true);
-        }
+    // --- One request for the whole screen: side lists + the open bill (lines, profile, loan) ---
+    // The server leaves out what has not changed since the versions sent with the request.
+    const versionsRef = useRef({ summary: '', bill: '', billKey: '' });
+    const refreshRunningRef = useRef(false);
+    const isPhoneManuallyChangedRef = useRef(false);
+    isPhoneManuallyChangedRef.current = isPhoneManuallyChanged;
 
-        setCurrentView('summary');
-        console.log("➡️ Attempting to fetch supplier summary data from backend...");
-        try {
-            const response = await api.get('/suppliers/bill-status-summary');
-
-            if (response.data) {
-                console.log("✅ Summary data received.");
-                setSummary({
-                    printed: response.data.printed || [],
-                    unprinted: response.data.unprinted || [],
-                });
-            } else {
-                console.warn("⚠️ Received empty response body or data structure from /suppliers/bill-status-summary.");
-                setSummary({ printed: [], unprinted: [] });
-            }
-
-        } catch (error) {
-            console.error('❌ Error fetching summary data:', error.message, error.response?.data);
-            setSummary({ printed: [], unprinted: [] });
-        } finally {
-            if (isAutoRefresh) {
-                setIsRefreshing(false);
-            } else {
-                setIsLoading(false);
-            }
-        }
-    }, []);
-
-    // 🚀 NEW: Function to refresh supplier profile data
-    const fetchFarmerLoanTotal = useCallback(async (supplierCode) => {
-        if (!supplierCode) return 0;
-        try {
-            const res = await api.get(`/farmers/${encodeURIComponent(supplierCode)}/loans-total`);
-            return parseFloat(res.data?.total_amount) || 0;
-        } catch (error) {
-            console.error("Error fetching farmer loan total:", error.message);
-            return 0;
-        }
-    }, []);
-
-    // 🚀 NEW: Function to refresh supplier profile data (preserves manual phone changes)
-    const fetchSupplierProfile = useCallback(async (supplierCode) => {
-        if (!supplierCode || isPrintingOrUpdatingRef.current) return;
-
-        try {
-            const [supRes, loanTotal] = await Promise.all([
-                api.get(`/suppliers/search-by-code/${supplierCode}`),
-                fetchFarmerLoanTotal(supplierCode)
-            ]);
-            setFarmerLoanTotal(loanTotal);
-            // Keep the click cache current too
-            loanCacheRef.current.set(supplierCode, { data: loanTotal, at: Date.now() });
-            if (supRes.data) profileCacheRef.current.set(supplierCode, { data: supRes.data, at: Date.now() });
-            if (supRes.data) {
-                setAdvanceAmount(parseFloat(supRes.data.advance_amount) || 0);
-                setProfilePic(supRes.data.profile_pic);
-
-                // Only update phone number if it hasn't been manually changed by user
-                if (!isPhoneManuallyChanged) {
-                    setPhoneNo(supRes.data.telephone_no || '');
-                }
-
-                setSupplierDocs({
-                    title: supRes.data.name || supplierCode,
-                    profile: supRes.data.profile_pic,
-                    nic_front: supRes.data.nic_front,
-                    nic_back: supRes.data.nic_back
-                });
-            }
-        } catch (error) {
-            console.error("Error refreshing supplier profile:", error);
-        }
-    }, [isPhoneManuallyChanged, fetchFarmerLoanTotal]);
-
-    // 🚀 NEW: Function to refresh bill details
-    const refreshBillDetails = useCallback(async () => {
-        if (!selectedSupplier || isPrintingOrUpdatingRef.current) return;
-
+    const refreshScreen = useCallback(async () => {
+        // One at a time (they used to pile up when the server was slow), and not while printing or updating
+        if (refreshRunningRef.current || isPrintingOrUpdatingRef.current) return;
+        refreshRunningRef.current = true;
+        setIsRefreshing(true);
         const requestKey = activeBillKeyRef.current;
+        const listsChanges = summaryChangesRef.current;
+        const params = { summary_v: versionsRef.current.summary };
+        if (requestKey) {
+            const [kind, supplier, ...bill] = requestKey.split('|');
+            params.supplier = supplier;
+            if (kind === 'P') params.bill = bill.join('|');
+            if (versionsRef.current.billKey === requestKey) params.bill_v = versionsRef.current.bill;
+        }
         try {
-            if (isUnprintedBill) {
-                const response = await api.get(`/suppliers/${selectedSupplier}/unprinted-details`);
-                // Keep the click cache current too (key format matches billKey())
-                billCacheRef.current.set(`U|${selectedSupplier}|null`, { data: response.data, at: Date.now() });
-                if (activeBillKeyRef.current === requestKey) setSupplierDetails(response.data);
-            } else if (selectedBillNo) {
-                const response = await api.get(`/suppliers/bill/${selectedBillNo}/details`);
-                billCacheRef.current.set(`P|${selectedSupplier}|${selectedBillNo}`, { data: response.data, at: Date.now() });
-                if (activeBillKeyRef.current === requestKey) setSupplierDetails(response.data);
+            const { data } = await api.get('/suppliers/screen', { params, timeout: REFRESH_TIMEOUT_MS });
+            // A bill printed here meanwhile has already been moved between the lists
+            if (listsChanges === summaryChangesRef.current) {
+                if (data.summary) setSummary({ printed: data.summary.printed || [], unprinted: data.summary.unprinted || [] });
+                versionsRef.current.summary = data.summary_v || '';
+            }
+            if (requestKey && activeBillKeyRef.current === requestKey && !isPrintingOrUpdatingRef.current) {
+                if (data.bill) {
+                    billCacheRef.current.set(requestKey, { data: data.bill, at: Date.now() });
+                    showBill(requestKey, data.bill, isPhoneManuallyChangedRef.current);
+                } else if (billCacheRef.current.get(requestKey)?.data) {
+                    billCacheRef.current.get(requestKey).at = Date.now(); // confirmed unchanged
+                }
+                versionsRef.current.bill = data.bill_v || '';
+                versionsRef.current.billKey = requestKey;
             }
         } catch (error) {
-            console.error("Error refreshing bill details:", error);
+            // Keep what is on screen: a missed refresh must not empty the lists
+            console.error('Error refreshing the supplier screen:', error.message);
+        } finally {
+            refreshRunningRef.current = false;
+            setIsRefreshing(false);
+            setIsLoading(false);
         }
-    }, [selectedSupplier, selectedBillNo, isUnprintedBill]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-    // 🚀 AUTO-REFRESH: Setup interval to refresh all data periodically, keeping the
-    // dashboard near-real-time without a manual page reload. Skipped entirely while
-    // the bulk-update modal is open — BulkUpdateContextMenu is now hoisted/memoized
-    // (see top of file) so this no longer remounts it and steals input focus.
+    // First load, then a regular refresh; at once when the window is shown again
+    const isBulkMenuOpenRef = useRef(false);
+    isBulkMenuOpenRef.current = bulkUpdateContextMenu.show;
     useEffect(() => {
-        refreshIntervalRef.current = setInterval(async () => {
-            if (bulkUpdateContextMenu.show || document.hidden) return;
-            if (autoRefreshInFlightRef.current) return; // one refresh at a time
-
-            autoRefreshInFlightRef.current = true;
-            try {
-                // Refresh summary (pass true to indicate auto-refresh)
-                await fetchSummary(true);
-
-                // Refresh current bill details if a supplier is selected
-                if (selectedSupplier) {
-                    await refreshBillDetails();
-                    await fetchSupplierProfile(selectedSupplier);
-                }
-            } finally {
-                autoRefreshInFlightRef.current = false;
-            }
-        }, 15000); // 15 seconds
-
-        // Cleanup on component unmount
+        const refresh = () => { if (!document.hidden && !isBulkMenuOpenRef.current) refreshScreen(); };
+        refreshScreen();
+        const interval = setInterval(refresh, REFRESH_MS);
+        document.addEventListener('visibilitychange', refresh);
         return () => {
-            if (refreshIntervalRef.current) {
-                clearInterval(refreshIntervalRef.current);
-                refreshIntervalRef.current = null;
-            }
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', refresh);
         };
-    }, [fetchSummary, refreshBillDetails, fetchSupplierProfile, selectedSupplier, bulkUpdateContextMenu.show]);
-
-    // --- Initial Fetch ---
-    useEffect(() => {
-        fetchSummary();
-    }, [fetchSummary]);
+    }, [refreshScreen]);
 
     // --- Navigation Handler ---
     const goToSalesEntry = () => {
@@ -649,11 +574,6 @@ const SupplierReport = () => {
             setAdvancePayload({ ...advancePayload, advance_amount: '' });
             invalidateSupplierCache(advancePayload.code || selectedSupplier);
 
-            // Refresh data after update
-            await fetchSummary();
-            if (selectedSupplier) {
-                await fetchSupplierProfile(selectedSupplier);
-            }
         } catch (error) {
             console.error("Advance Update Error:", error);
             setAdvanceStatus({ type: 'error', text: tr("යාවත්කාලීන කිරීම අසාර්ථක විය.") });
@@ -704,7 +624,6 @@ const SupplierReport = () => {
                 } else {
                     await handlePrintedBillClick(selectedSupplier, selectedBillNo);
                 }
-                await fetchSummary();
             }
         } catch (error) {
             console.error("Update failed:", error);
@@ -736,45 +655,43 @@ const SupplierReport = () => {
     }, [unprintedSearchTerm, summary.unprinted]);
 
     // --- Bill data cache (makes clicking a bill instant) ---
-    // Bill details, supplier profile and farmer loan total are cached per bill/supplier.
-    // Hovering a bill in either side bar starts loading it, so by the time it is clicked the
-    // data is usually already here. A click shows cached data immediately; data older than
-    // BILL_FRESH_MS is shown at once but refreshed, and F4 stays blocked (isDetailsLoading)
-    // until the fresh details arrive, so a bill is never printed from stale rows.
+    // Lines, supplier profile and farmer loan of a bill come together in one answer and are cached per
+    // bill. Resting the mouse on a bill in either side bar starts loading it, so by the time it is
+    // clicked the data is usually already here. A click shows cached data immediately; data older than
+    // BILL_FRESH_MS is shown at once but refreshed, and printing waits (isDetailsLoading) until the
+    // fresh data arrives, so a bill is never printed from stale rows or without its advance / loan.
     const BILL_FRESH_MS = 3000;
-    const billCacheRef = useRef(new Map());     // 'U|code|null' / 'P|code|billNo' -> details rows
-    const profileCacheRef = useRef(new Map());  // supplier code -> /suppliers/search-by-code data
-    const loanCacheRef = useRef(new Map());     // supplier code -> farmer loan total
+    const billCacheRef = useRef(new Map());     // 'U|code|null' / 'P|code|billNo' -> { data: { details, profile, loan }, at }
+    const hoverTimerRef = useRef(null);
 
     const billKey = (supplierCode, billNo, isUnprinted) => `${isUnprinted ? 'U' : 'P'}|${supplierCode}|${isUnprinted ? null : billNo}`;
     const isFresh = (entry) => !!entry && entry.at !== undefined && Date.now() - entry.at < BILL_FRESH_MS;
 
-    // Fetch through a cache, sharing one in-flight request per key (hover + click don't double-load)
-    const fetchCached = (cache, key, fetcher) => {
+    // Load a bill through the cache, sharing one in-flight request per bill (hover + click don't double-load)
+    const fetchBill = (supplierCode, billNo, isUnprinted) => {
+        const cache = billCacheRef.current;
+        const key = billKey(supplierCode, billNo, isUnprinted);
         const entry = cache.get(key) || {};
         if (entry.inflight) return entry.inflight;
-        const inflight = fetcher().then(
-            data => { cache.set(key, { data, at: Date.now() }); return data; },
-            err => { cache.set(key, { data: entry.data, at: entry.at }); throw err; }
+        const params = { summary: 0, supplier: supplierCode, ...(isUnprinted ? {} : { bill: billNo }) };
+        const inflight = withRetry(() => api.get('/suppliers/screen', { params, timeout: REFRESH_TIMEOUT_MS })).then(
+            // Not kept if the cache was cleared meanwhile (the bill changed after this was asked for)
+            ({ data }) => { if (cache.get(key)?.inflight === inflight) cache.set(key, { data: data.bill, at: Date.now() }); return data.bill; },
+            err => { if (cache.get(key)?.inflight === inflight) cache.set(key, { data: entry.data, at: entry.at }); throw err; }
         );
         cache.set(key, { ...entry, inflight });
         return inflight;
     };
 
-    const fetchBillDetails = (supplierCode, billNo, isUnprinted) => fetchCached(billCacheRef.current, billKey(supplierCode, billNo, isUnprinted), () =>
-        api.get(isUnprinted ? `/suppliers/${supplierCode}/unprinted-details` : `/suppliers/bill/${billNo}/details`)
-            .then(res => (Array.isArray(res.data) ? res.data : (res.data?.data || []))));
-    const fetchProfileCached = (supplierCode) => fetchCached(profileCacheRef.current, supplierCode, () =>
-        api.get(`/suppliers/search-by-code/${supplierCode}`).then(res => res.data || null));
-    const fetchLoanCached = (supplierCode) => fetchCached(loanCacheRef.current, supplierCode, () => fetchFarmerLoanTotal(supplierCode));
-
-    // Start loading a bill before it is clicked (side bar hover/focus)
+    // Start loading a bill before it is clicked (side bar hover/focus). Moving the mouse across the
+    // list loads nothing: it has to stop on a bill first.
+    const cancelHoverLoad = () => clearTimeout(hoverTimerRef.current);
     const prefetchBill = (supplierCode, billNo, isUnprinted) => {
+        cancelHoverLoad();
         if (!supplierCode) return;
-        const swallow = () => { };
-        if (!isFresh(billCacheRef.current.get(billKey(supplierCode, billNo, isUnprinted)))) fetchBillDetails(supplierCode, billNo, isUnprinted).catch(swallow);
-        if (!isFresh(profileCacheRef.current.get(supplierCode))) fetchProfileCached(supplierCode).catch(swallow);
-        if (!isFresh(loanCacheRef.current.get(supplierCode))) fetchLoanCached(supplierCode).catch(swallow);
+        hoverTimerRef.current = setTimeout(() => {
+            if (!isFresh(billCacheRef.current.get(billKey(supplierCode, billNo, isUnprinted)))) fetchBill(supplierCode, billNo, isUnprinted).catch(() => { });
+        }, HOVER_LOAD_MS);
     };
 
     // Drop cached data after anything changes a supplier's bills, profile or loans
@@ -783,76 +700,68 @@ const SupplierReport = () => {
         for (const key of [...billCacheRef.current.keys()]) {
             if (key.split('|')[1] === supplierCode) billCacheRef.current.delete(key);
         }
-        profileCacheRef.current.delete(supplierCode);
-        loanCacheRef.current.delete(supplierCode);
+        versionsRef.current.bill = '';
     };
 
-    const applyProfile = (supplierCode, profile) => {
-        if (!profile) return;
-        setAdvanceAmount(parseFloat(profile.advance_amount) || 0);
-        setProfilePic(profile.profile_pic);
+    // Put a loaded bill on the screen
+    const showBill = (requestKey, bill, keepPhone = false) => {
+        const profile = bill.profile;
+        setSupplierDetails(bill.details || []);
+        setFarmerLoanTotal(parseFloat(bill.loan) || 0);
+        setAdvanceAmount(parseFloat(profile?.advance_amount) || 0);
+        setProfilePic(profile?.profile_pic || null);
         // 🚀 MATCHING & FETCHING: This gets the phone from the DB record
-        setPhoneNo(profile.telephone_no || '');
+        if (!keepPhone) setPhoneNo(profile?.telephone_no || '');
         setSupplierDocs({
-            title: profile.name || supplierCode,
-            profile: profile.profile_pic,
-            nic_front: profile.nic_front,
-            nic_back: profile.nic_back
+            title: profile?.name || requestKey.split('|')[1],
+            profile: profile?.profile_pic || null,
+            nic_front: profile?.nic_front || null,
+            nic_back: profile?.nic_back || null
         });
     };
 
     // --- Shared loader for both side bars ---
-    // Details, supplier profile and loan total load independently: the details table is
-    // filled as soon as its own data is available, and a failed profile lookup (e.g. a
-    // supplier code missing from the suppliers table) never discards the details.
     const loadBill = async (supplierCode, billNo, isUnprinted) => {
-        const requestKey = `${isUnprinted ? 'U' : 'P'}|${supplierCode}|${billNo}`;
+        cancelHoverLoad();
+        const requestKey = billKey(supplierCode, billNo, isUnprinted);
         activeBillKeyRef.current = requestKey;
+        pendingPrintRef.current = false;
         const isStale = () => activeBillKeyRef.current !== requestKey;
 
         // Pause auto-refresh while loading new data
         isPrintingOrUpdatingRef.current = true;
 
-        const cachedDetails = billCacheRef.current.get(billKey(supplierCode, billNo, isUnprinted));
-        const cachedProfile = profileCacheRef.current.get(supplierCode);
-        const cachedLoan = loanCacheRef.current.get(supplierCode);
-        const detailsFresh = isFresh(cachedDetails);
+        const cached = billCacheRef.current.get(requestKey);
+        const fresh = isFresh(cached);
 
         setSelectedSupplier(supplierCode);
         setSelectedBillNo(billNo);
         setIsUnprintedBill(isUnprinted);
-        setSupplierDetails(cachedDetails?.data || []);
         setSelectedTransactionIds([]); // Ticks belong to the previous bill's rows
         setSelectionCriteria(null);
-        setAdvanceAmount(0);
-        setFarmerLoanTotal(cachedLoan?.data || 0);
-        setProfilePic(null);
-        setPhoneNo(''); // Reset before fetch
         setIsPhoneManuallyChanged(false); // 🔄 RESET manual change flag for new bill
         setPayingAmount(''); // Reset paying amount
         setAdvancePayload({ code: supplierCode, advance_amount: '' });
-        if (cachedProfile?.data) applyProfile(supplierCode, cachedProfile.data);
-        setIsDetailsLoading(!detailsFresh);
+        showBill(requestKey, cached?.data || { details: [], profile: null, loan: 0 });
+        setIsDetailsLoading(!fresh);
 
-        const detailsPromise = detailsFresh ? Promise.resolve() : fetchBillDetails(supplierCode, billNo, isUnprinted)
-            .then(rows => { if (!isStale()) setSupplierDetails(rows); })
-            .catch(error => console.error(`❌ Error fetching ${isUnprinted ? 'unprinted' : 'printed'} details:`, error.message, error.response?.data))
-            .finally(() => {
-                if (!isStale()) setIsDetailsLoading(false);
-            });
-
-        const profilePromise = isFresh(cachedProfile) ? Promise.resolve() : fetchProfileCached(supplierCode)
-            .then(profile => { if (!isStale()) applyProfile(supplierCode, profile); })
-            .catch(error => console.error(`❌ Error fetching supplier profile:`, error.message));
-
-        const loanPromise = isFresh(cachedLoan) ? Promise.resolve() : fetchLoanCached(supplierCode)
-            .then(total => { if (!isStale()) setFarmerLoanTotal(total); })
-            .catch(() => { });
-
-        await Promise.allSettled([detailsPromise, profilePromise, loanPromise]);
-        setTimeout(() => {
-            if (!isStale()) isPrintingOrUpdatingRef.current = false;
-        }, 500);
+        if (!fresh) {
+            try {
+                const bill = await fetchBill(supplierCode, billNo, isUnprinted);
+                if (isStale()) return;
+                showBill(requestKey, bill, isPhoneManuallyChangedRef.current);
+                setIsDetailsLoading(false);
+            } catch (error) {
+                console.error('❌ Error fetching bill:', error.message, error.response?.data);
+                if (isStale()) return;
+                // Not loaded: nothing to print. The regular refresh tries again.
+                pendingPrintRef.current = false;
+                billCacheRef.current.delete(requestKey);
+                setSupplierDetails([]);
+                setIsDetailsLoading(false);
+            }
+        }
+        if (!isStale()) isPrintingOrUpdatingRef.current = false;
     };
 
     // --- Handle Printed Bill Click ---
@@ -872,7 +781,6 @@ const SupplierReport = () => {
         setFarmerLoanTotal(0);
         setAdvancePayload({ code: '', advance_amount: '' });
         setProfilePic(null);
-        fetchSummary();
     };
 
     // --- Helper function for details panel ---
@@ -897,10 +805,7 @@ const SupplierReport = () => {
                 });
                 setPhoneStatus('✅ Saved');
                 setTimeout(() => setPhoneStatus(''), 2000);
-                profileCacheRef.current.delete(selectedSupplier);
-
-                // Refresh supplier profile after update
-                await fetchSupplierProfile(selectedSupplier);
+                invalidateSupplierCache(selectedSupplier);
             } catch (error) {
                 console.error("Phone Update Error:", error);
                 setPhoneStatus('❌ Error');
@@ -1044,9 +949,6 @@ const SupplierReport = () => {
                 } else if (selectedBillNo) {
                     await handlePrintedBillClick(selectedSupplier, selectedBillNo);
                 }
-                await fetchSummary();
-
-               
             }
         } catch (error) {
             console.error("Bulk update failed:", error);
@@ -1851,16 +1753,22 @@ const SupplierReport = () => {
         printingNowRef.current = true;
         try {
         let finalBillNo = job.billNo;
+        let printToken = null;
+        const printedKey = activeBillKeyRef.current;
 
         if (job.isUnprinted) {
             try {
-                const response = await api.post('/suppliers/mark-as-printed', {
+                // Sending this twice is safe: the server gives the same bill number again
+                const response = await withRetry(() => api.post('/suppliers/mark-as-printed', {
                     transaction_ids: job.transactionIds,
                     telephone_no: job.phoneNo,
                     advance_amount: job.advanceAmount,
-                    supplier_code: job.supplierCode
-                });
+                    supplier_code: job.supplierCode,
+                    defer_sms: true // sent by confirm-print below, so the bill does not wait for the SMS and email
+                }, { timeout: SAVE_TIMEOUT_MS }));
                 finalBillNo = response.data.new_bill_no;
+                printToken = response.data.print_token;
+                if (!finalBillNo) throw new Error('No bill number was returned');
             } catch (err) {
                 console.error('Finalize Error:', err);
                 isPrintingOrUpdatingRef.current = false;
@@ -1872,6 +1780,12 @@ const SupplierReport = () => {
         // Straight to the printer
         printHtml(job.buildDocument(finalBillNo));
 
+        // Send the new bill's SMS and email copy now that it is printing
+        if (printToken) {
+            withRetry(() => api.post('/suppliers/confirm-print', { print_token: printToken }, { background: true, timeout: 60000 }), { tries: 5, delayMs: 3000 })
+                .catch(err => console.warn('Supplier bill SMS / email request failed:', err?.message || err));
+        }
+
         if (!job.isUnprinted && job.phoneNo) {
             // Reprint of an already printed bill: resend the SMS in the background — the
             // screen doesn't wait for it. The backend skips it when no SMS credentials are configured.
@@ -1882,33 +1796,55 @@ const SupplierReport = () => {
                 transaction_ids: job.transactionIds,
                 advance_amount: job.advanceAmount,
                 is_reprint: true
-            }).catch(err => console.error('SMS Resend Error:', err));
+            }, { background: true, timeout: 60000 }).catch(err => console.error('SMS Resend Error:', err));
         }
 
-        // Ready for the next bill at once (this used to reload the whole page). The bill moves to
-        // the printed list via a summary refresh; its cached data is dropped since it changed.
+        // Ready for the next bill at once: the bill moves to the printed list here, and the refresh
+        // that follows confirms it. Its cached data is dropped since it changed.
+        if (job.isUnprinted) {
+            summaryChangesRef.current += 1;
+            versionsRef.current.summary = '';
+            setSummary(prev => ({
+                printed: prev.printed.some(p => p.supplier_bill_no === finalBillNo)
+                    ? prev.printed
+                    : [...prev.printed, { supplier_code: job.supplierCode, supplier_bill_no: finalBillNo }],
+                unprinted: prev.unprinted.filter(p => p.supplier_code !== job.supplierCode),
+            }));
+        }
         invalidateSupplierCache(job.supplierCode);
         setPrintJob(null);
-        setShowBillPreview(false);
-        setPayingAmount('');
-        setPhoneNo('');
-        setSelectedTransactionIds([]);
-        setSelectionCriteria(null);
-        isPrintingOrUpdatingRef.current = false;
-        resetDetails();
+        // Clear the panel, unless another bill was opened while this one was on its way
+        if (activeBillKeyRef.current === printedKey) {
+            setShowBillPreview(false);
+            setPayingAmount('');
+            setPhoneNo('');
+            setSelectedTransactionIds([]);
+            setSelectionCriteria(null);
+            isPrintingOrUpdatingRef.current = false;
+            resetDetails();
+        }
+        refreshScreen();
         } finally {
             printingNowRef.current = false;
         }
     };
     executePrintJobRef.current = executePrintJob;
 
+    // F4 was pressed while the bill was loading
+    useEffect(() => {
+        if (isDetailsLoading || !pendingPrintRef.current) return;
+        pendingPrintRef.current = false;
+        handlePrint();
+    }, [isDetailsLoading, handlePrint]);
+
     // --- Keyboard event listener ---
     useEffect(() => {
         const handleKeyDown = (event) => {
             if (event.key === 'F1' || event.keyCode === 112) { event.preventDefault(); return false; }
-            if ((event.key === 'F4' || event.keyCode === 115) && supplierDetails.length > 0 && !isDetailsLoading) {
-                event.preventDefault();
-                handlePrint();
+            if (event.key === 'F4' || event.keyCode === 115) {
+                // Still loading: the print window opens by itself as soon as the bill is here
+                if (isDetailsLoading) { event.preventDefault(); pendingPrintRef.current = true; }
+                else if (supplierDetails.length > 0) { event.preventDefault(); handlePrint(); }
             }
             if ((event.key === 'F2' || event.keyCode === 113) && supplierDetails.length > 0 && !isDetailsLoading) {
                 event.preventDefault();
@@ -2136,6 +2072,7 @@ const SupplierReport = () => {
                                 key={id}
                                 onClick={() => type === 'printed' ? handlePrintedBillClick(code, id) : handleUnprintedBillClick(code, null)}
                                 // Start loading the bill as soon as the pointer/keyboard reaches it
+                                onMouseLeave={cancelHoverLoad}
                                 onMouseEnter={() => prefetchBill(code, type === 'printed' ? id : null, type !== 'printed')}
                                 onFocus={() => prefetchBill(code, type === 'printed' ? id : null, type !== 'printed')}
                                 style={buttonStyle}
@@ -2445,7 +2382,7 @@ const SupplierReport = () => {
                         transition: 'background-color 0.3s ease',
                         animation: isRefreshing ? 'pulse 1s infinite' : 'none'
                     }}>
-                        🔄 {isRefreshing ? 'Refreshing...' : 'Auto-refresh (3s)'}
+                        🔄 {isRefreshing ? 'Refreshing...' : `Auto-refresh (${REFRESH_MS / 1000}s)`}
                     </div>
 
                     {/* 🚀 NEW: Print Format Selector */}

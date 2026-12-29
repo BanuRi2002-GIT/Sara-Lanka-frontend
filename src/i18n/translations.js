@@ -1,6 +1,8 @@
 // Sinhala (key) -> English (value). Keys must match the text passed to tr() exactly
 // (after trimming and collapsing whitespace).
 const EN = {
+    "බිලේ සමහර වාර්තා සුරැකිය නොහැකි විය. කරුණාකර බිල පරීක්ෂා කරන්න.": "Some lines of this bill could not be saved. Please check the bill.",
+    "බිල මුද්‍රණය නොකළ ලැයිස්තුවට යවන ලදී.": "The bill was moved to the unprinted list.",
     // ---- මිල එකතුව (price summary) ----
     "ගෙණුම්කරු කේතය තෝරන්න / ටයිප් කරන්න": "Select / type a customer code",
     "නව ගෙණුම්කරු ලෙස එක් කරන්න": "Add as a new customer",
