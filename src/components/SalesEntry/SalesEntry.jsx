@@ -2705,7 +2705,25 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                                                         placeholder={tr("භාණ්ඩය")}
                                                         defaultMenuIsOpen={false}
                                                         value={formData.item_code ? { value: formData.item_code, label: `${formData.item_code} - ${formData.item_name}` } : null}
-                                                        onInputChange={(value, meta) => { if (meta.action === "input-change") { updateState({ itemSearchInput: value.toUpperCase() }); } }}
+                                                        onInputChange={(value, meta) => {
+                                                            if (meta.action !== "input-change") return;
+                                                            const typed = value.toUpperCase();
+                                                            const q = typed.trim();
+                                                            if (q) {
+                                                                // Typed code is exactly one item's code (and no longer code starts with it): choose it now, no Enter needed
+                                                                const code = (it) => String(it.no ?? "").trim().toUpperCase();
+                                                                const exact = items.filter(it => code(it) === q);
+                                                                const longer = items.some(it => code(it) !== q && code(it).startsWith(q));
+                                                                if (exact.length === 1 && !longer) {
+                                                                    const it = exact[0];
+                                                                    handleItemSelect({ value: it.no, label: `${it.no} - ${it.type}`, item: it });
+                                                                    updateState({ itemSearchInput: "" });
+                                                                    setTimeout(() => { refs.weight.current?.focus(); refs.weight.current?.select(); }, 0);
+                                                                    return;
+                                                                }
+                                                            }
+                                                            updateState({ itemSearchInput: typed });
+                                                        }}
                                                         onChange={(selectedOption) => {
                                                             if (!selectedOption) return;
                                                             handleItemSelect(selectedOption);
