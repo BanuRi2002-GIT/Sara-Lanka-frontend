@@ -20,7 +20,7 @@ const Highlight = ({ text, query }) => {
  * (කෙටි නම | කෙ අකුර). Typing matches කෙ අකුර first (then කෙටි නම); Enter picks the
  * highlighted row. The sale still stores the supplier's code; the box shows only කෙටි නම.
  * As soon as the typed letters are exactly one supplier's කෙ අකුර (and no other supplier's
- * කෙ අකුර starts with them), that supplier is chosen at once – no Enter needed.
+ * කෙ අකුර starts with them), that supplier is chosen at once and the cursor moves to the item field.
  */
 const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style }, inputRef) => {
     const [query, setQuery] = useState(null); // null = not typing, show the chosen supplier
@@ -107,10 +107,9 @@ const SupplierPicker = forwardRef(({ suppliers, value, onChange, onEnter, style 
                         const exact = suppliers.filter((s) => up(s.short_letter) === q);
                         const longer = suppliers.some((s) => up(s.short_letter) !== q && up(s.short_letter).startsWith(q));
                         if (exact.length === 1 && !longer) {
-                            // Unique කෙ අකුර typed: choose it now and show its කෙටි නම (selected, so typing again starts over)
-                            const input = e.target;
+                            // Unique කෙ අකුර typed: choose it now, show its කෙටි නම and go on to the item field (as Enter does)
                             choose(exact[0]);
-                            setTimeout(() => input.select(), 0);
+                            setTimeout(() => onEnter({ key: "Enter", preventDefault() {}, stopPropagation() {} }), 0);
                             return;
                         }
                     }
