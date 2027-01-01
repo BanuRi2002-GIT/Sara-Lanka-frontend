@@ -723,6 +723,22 @@ const EN = {
     "සුරැකීම ප්‍රමාදයි, නැවත උත්සාහ කරමින්...": "Saving delayed, retrying...",
     "මෙම වාර්තා සුරැකුණේ නැත, නැවත ඇතුළත් කරන්න:": "These lines were not saved, please enter them again:",
     "තවත් පෙන්වන්න": "Show more",
+
+    // ---- Today's sales graph (billing screen) ----
+    "ප්‍රස්ථාරය": "Graph",
+    "බිල් කිරීමට": "Back to billing",
+    "අද විකුණුම්": "Today's sales",
+    "අද මුළු විකුණුම්": "Total sales today",
+    "අද මුළු බර": "Total weight today",
+    "බිල්පත් ගණන": "bills",
+    "ගනුදෙනුකරුවන් ගණන": "customers",
+    "අද තවම විකුණුම් නොමැත": "No sales yet today",
+    "මෙම පැයේ": "In this hour",
+    "පැය අනුව විකුණුම්": "Sales by hour",
+    "පැය": "Hour",
+    "විකුණුම් (Rs.)": "Sales (Rs.)",
+    "එතෙක් එකතුව (Rs.)": "Total so far (Rs.)",
+    "අද දින අවසාන ක්‍රියාවලියට පෙර විකුණුම් ලබා ගත නොහැකි විය.": "Sales from before today's day process could not be loaded.",
 };
 
 export default EN;
