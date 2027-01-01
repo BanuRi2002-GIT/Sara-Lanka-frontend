@@ -75,11 +75,17 @@ const useWidth = () => {
     return [ref, width];
 };
 
-const Tile = ({ label, value, note, main }) => (
+/**
+ * A figure that changes while the page is open. Chrome's translate replaces the text it translates,
+ * after which React can no longer update it, so figures are kept out of it.
+ */
+const Live = ({ children }) => <span translate="no" className="notranslate">{children}</span>;
+
+const Tile = ({ label, value, count, note, main }) => (
     <div style={{ flex: main ? '1.4 1 190px' : '1 1 130px', padding: '10px 14px', border: `1px solid ${GRID}`, borderRadius: '10px' }}>
         <div style={{ color: INK_SOFT, fontSize: '13px' }}>{label}</div>
-        <div style={{ color: INK, fontSize: main ? '28px' : '19px', fontWeight: 700, whiteSpace: 'nowrap' }}>{value}</div>
-        {note && <div style={{ color: INK_SOFT, fontSize: '12px' }}>{note}</div>}
+        <div style={{ color: INK, fontSize: main ? '28px' : '19px', fontWeight: 700, whiteSpace: 'nowrap' }}><Live>{value}</Live></div>
+        {note && <div style={{ color: INK_SOFT, fontSize: '12px' }}><Live>{count}</Live> <span>{note}</span></div>}
     </div>
 );
 
@@ -184,26 +190,26 @@ const SalesGraph = ({ sales, isLoading, onClose }) => {
             <style>{'.center-form.behind-graph{display:none !important}'}</style>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' }}>
                 <h2 style={{ fontSize: '20px', fontWeight: 700, margin: 0 }}>
-                    {tr('අද විකුණුම්')} <span style={{ color: INK_SOFT, fontSize: '14px', fontWeight: 400 }}>{dayOf(now)} · {clock(now)}</span>
+                    {tr('අද විකුණුම්')} <span style={{ color: INK_SOFT, fontSize: '14px', fontWeight: 400 }}><Live>{`${dayOf(now)} · ${clock(now)}`}</Live></span>
                 </h2>
                 <button type="button" onClick={onClose} className="btn btn-sm btn-outline-light" style={{ whiteSpace: 'nowrap' }}>✕ {tr('බිල් කිරීමට')}</button>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
                 <Tile main label={tr('අද මුළු විකුණුම්')} value={`Rs. ${money.format(today.total)}`} />
-                <Tile label={tr('මුද්‍රණය කළ')} value={`Rs. ${money.format(today.printed)}`} note={`${today.bills} ${tr('බිල්පත් ගණන')}`} />
-                <Tile label={tr('මුද්‍රණය නොකළ')} value={`Rs. ${money.format(today.total - today.printed)}`} note={`${today.open} ${tr('ගනුදෙනුකරුවන් ගණන')}`} />
+                <Tile label={tr('මුද්‍රණය කළ')} value={`Rs. ${money.format(today.printed)}`} count={today.bills} note={tr('බිල්පත් ගණන')} />
+                <Tile label={tr('මුද්‍රණය නොකළ')} value={`Rs. ${money.format(today.total - today.printed)}`} count={today.open} note={tr('ගනුදෙනුකරුවන් ගණන')} />
                 <Tile label={tr('අද මුළු බර')} value={`${money.format(today.weight)} kg`} />
             </div>
 
             <div ref={boxRef} style={{ position: 'relative', minHeight: `${height}px` }}>
                 {!hasSales && (
                     <div style={{ height: `${height}px`, display: 'grid', placeItems: 'center', border: `1px solid ${GRID}`, borderRadius: '10px', color: INK_SOFT }}>
-                        {isLoading ? 'Loading...' : tr('අද තවම විකුණුම් නොමැත')}
+                        <span key={isLoading ? 'loading' : 'none'}>{isLoading ? 'Loading...' : tr('අද තවම විකුණුම් නොමැත')}</span>
                     </div>
                 )}
                 {chart && (
-                    <svg width={width} height={height} role="img" tabIndex={0} aria-label={`${tr('අද මුළු විකුණුම්')}: Rs. ${money.format(today.total)}`}
+                    <svg translate="no" className="notranslate" width={width} height={height} role="img" tabIndex={0} aria-label={`${tr('අද මුළු විකුණුම්')}: Rs. ${money.format(today.total)}`}
                         style={{ display: 'block', touchAction: 'pan-y', outlineOffset: '2px' }}
                         onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} onKeyDown={onKeyDown} onBlur={() => setHover(null)}>
                         {chart.amountTicks.map(a => (
@@ -233,9 +239,9 @@ const SalesGraph = ({ sales, isLoading, onClose }) => {
                         background: '#1a1a19', border: '1px solid #52514e', fontSize: '13px', zIndex: 5,
                         ...(tipLeft > width / 2 ? { right: `${width - tipLeft + 12}px` } : { left: `${tipLeft + 12}px` }),
                     }}>
-                        <div style={{ color: INK_SOFT }}>{clock(reading.time)}</div>
-                        <div style={{ fontSize: '17px', fontWeight: 700 }}>Rs. {money.format(reading.total)}</div>
-                        <div style={{ color: INK_SOFT }}>{tr('මෙම පැයේ')} ({hourName(reading.hourStart)}): Rs. {money.format(reading.inHour)}</div>
+                        <div style={{ color: INK_SOFT }}><Live>{clock(reading.time)}</Live></div>
+                        <div style={{ fontSize: '17px', fontWeight: 700 }}><Live>{`Rs. ${money.format(reading.total)}`}</Live></div>
+                        <div style={{ color: INK_SOFT }}><span>{tr('මෙම පැයේ')}</span> <Live>{`(${hourName(reading.hourStart)}): Rs. ${money.format(reading.inHour)}`}</Live></div>
                     </div>
                 )}
             </div>
@@ -253,7 +259,7 @@ const SalesGraph = ({ sales, isLoading, onClose }) => {
                                 <th style={{ textAlign: 'right', padding: '4px', background: '#1a1a19', color: INK }}>{tr('එතෙක් එකතුව (Rs.)')}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody translate="no" className="notranslate">
                             {today.hours.map(h => (
                                 <tr key={h.hour} style={{ borderBottom: `1px solid ${GRID}` }}>
                                     <td style={{ padding: '4px' }}>{hourName(day + h.hour * HOUR)} – {hourName(day + (h.hour + 1) * HOUR)}</td>
