@@ -244,6 +244,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
 
                             {isSalesEntryPage && (
                                 <button
+                                    key={isGraphOpen ? 'billing' : 'graph'} // a new button each time, as Chrome's translate blocks changing its text
                                     type="button"
                                     className={`btn btn-sm ms-1 me-2 ${isGraphOpen ? 'btn-light' : 'btn-info'}`}
                                     style={{ fontWeight: 'bold' }}
