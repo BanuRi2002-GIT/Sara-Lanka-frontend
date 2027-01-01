@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from "react";
+import { useSearchParams } from "react-router-dom";
 import Select from "react-select";
 import Layout from "../Layout/Layout";
 import '../../App.css';
@@ -15,6 +16,8 @@ import { flushSaleQueue, getSaleQueue, newClientKey } from './saleQueue';
 import { mergeSalesChanges } from './salesSync';
 import { withRetry, SAVE_TIMEOUT_MS, REFRESH_TIMEOUT_MS } from '../../lib/requests';
 import { readMasterList, saveMasterList } from '../../lib/masterCache';
+
+const SalesGraph = lazy(() => import('./SalesGraph')); // today's sales, loaded when it is first opened
 
 const routes = {
     markPrinted: "/sales/mark-printed",
@@ -766,6 +769,15 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         price_per_kg_grid_item: useRef(null),
     };
     const adminViewRef = useRef(null);
+    // ?view=graph (button in the top bar): today's sales graph instead of the billing form
+    const [searchParams, setSearchParams] = useSearchParams();
+    const showGraph = searchParams.get('view') === 'graph';
+    const closeGraph = () => setSearchParams({}, { replace: true });
+    const graphWasOpenRef = useRef(showGraph);
+    useEffect(() => {
+        if (graphWasOpenRef.current && !showGraph) refs.customer_code_input.current?.focus();
+        graphWasOpenRef.current = showGraph;
+    }, [showGraph]);
     // New bill lines wait in this queue and are saved many at a time (see saleQueue.js)
     const saleQueue = useMemo(() => getSaleQueue(), []);
     const [isSavingDelayed, setIsSavingDelayed] = useState(false);
@@ -2084,6 +2096,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         pendingSaveRequestsRef.current = pendingSaveRequestsRef.current.filter(p => p !== savePromise);
     };
     const handleCustomerClick = async (type, customerCode, billNo = null, salesRecords = []) => {
+        if (showGraph) closeGraph(); // the bill opens in the billing form
         if (currentUser?.role === 'Admin') {
             console.log("Admin user clicked customer:", { customerCode, billNo, salesRecords });
             console.log("adminViewRef current:", adminViewRef.current);
@@ -2499,6 +2512,11 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
 
     useEffect(() => {
         const handleShortcut = (e) => {
+            // The bill behind the graph is not visible: it must not be printed or held by accident
+            if (showGraph && ["F1", "F2", "F5"].includes(e.key)) {
+                e.preventDefault();
+                return;
+            }
             if (e.key === "F10") {
                 e.preventDefault();
                 // This reloads the entire page from the server
@@ -2526,7 +2544,7 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
         };
         window.addEventListener("keydown", handleShortcut);
         return () => window.removeEventListener("keydown", handleShortcut);
-    }, [displayedSales, newSales, selectedPrintedCustomer, handlePrintAndClear, handleMarkAllProcessed, handleSubmitGivenAmount]);
+    }, [showGraph, displayedSales, newSales, selectedPrintedCustomer, handlePrintAndClear, handleMarkAllProcessed, handleSubmitGivenAmount]);
 
     //new function to save phone no 
     const savePhoneNumber = async () => {
@@ -2593,7 +2611,13 @@ export default function SalesEntry({ printMode: propPrintMode = 'thermal', setPr
                     )}
                 </div>
 
-                <div className="center-form flex flex-col" style={{ backgroundColor: '#000000', padding: '20px', borderRadius: '0.75rem', color: 'white', minHeight: '100vh', height: 'auto', boxSizing: 'border-box', gridColumnStart: 2, gridColumnEnd: 3 }}>
+                {/* The billing form stays as it is behind the graph, so a bill being typed is not lost */}
+                {showGraph && (
+                    <div className="center-form" style={{ backgroundColor: '#000000', padding: '20px', borderRadius: '0.75rem', color: 'white', minHeight: '80vh', boxSizing: 'border-box', gridColumnStart: 2, gridColumnEnd: 3 }}>
+                        <Suspense fallback={null}><SalesGraph sales={allSales} isLoading={isLoadingAllSales} onClose={closeGraph} /></Suspense>
+                    </div>
+                )}
+                <div className={`center-form flex flex-col ${showGraph ? 'behind-graph' : ''}`} style={{ backgroundColor: '#000000', padding: '20px', borderRadius: '0.75rem', color: 'white', minHeight: '100vh', height: 'auto', boxSizing: 'border-box', gridColumnStart: 2, gridColumnEnd: 3 }}>
                     {currentUser?.role === 'Admin' ? (
                         <AdminView
                             ref={adminViewRef}
