@@ -49,6 +49,7 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
     ];
     const shouldHideNavbar = hideNavbarRoutes.includes(location.pathname);
     const isSalesEntryPage = location.pathname === '/sales' || location.pathname === '/sales-entry';
+    const isGraphOpen = new URLSearchParams(location.search).get('view') === 'graph'; // today's sales graph on the billing screen
 
     // === Modal States ===
     const [isItemReportModalOpen, setIsItemReportModalOpen] = useState(false);
@@ -240,6 +241,19 @@ const Layout = ({ children, billSize, handleBillSizeChange, printMode, setPrintM
                                     </>
                                 )}
                             </div>
+
+                            {isSalesEntryPage && (
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ms-1 me-2 ${isGraphOpen ? 'btn-light' : 'btn-info'}`}
+                                    style={{ fontWeight: 'bold' }}
+                                    aria-pressed={isGraphOpen}
+                                    onClick={() => { setIsNavOpen(false); navigate(isGraphOpen ? location.pathname : `${location.pathname}?view=graph`, { replace: true }); }}
+                                    title={isGraphOpen ? tr("බිල් කිරීමට") : tr("අද විකුණුම්")}
+                                >
+                                    {isGraphOpen ? `🧾 ${tr("බිල්")}` : `📈 ${tr("ප්‍රස්ථාරය")}`}
+                                </button>
+                            )}
 
                             {/* Print Mode and Bill Size Controls - Only show on Sales Entry page */}
                             {isSalesEntryPage && user?.role !== 'Admin' && (
